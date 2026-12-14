@@ -1,0 +1,10 @@
+# Dynamo Light Capsule
+
+> A live view of the Sun by 0xRay. Light streams at the viewer as particles driven by real NOAA GOES X-ray data, and every Dynamo governance evaluation bursts from the Sun, colored by verdict.
+
+- Site: https://capsule.0xray.dev/
+- Code (MIT): https://github.com/0xRayAI/light-capsule
+- Dynamo: 0xRay's governance oracle, scoring decisions against measured solar states so AI has a source of truth outside itself.
+- Data: NOAA SWPC X-ray flux (xrays-6-hour) and planetary Kp, polled every 60 s; Dynamo public history, polled every 5 s.
+- Colors: orange = X-ray long (0.1-0.8 nm), blue = X-ray short (0.05-0.4 nm), pink = spectral index. Bursts: gold PASS, amber NEEDS_REVISION, red REJECT. A vortex lights when vortexAlignment >= 0.75.
+- Built by @Blaze0x1 for @0xRayAI.
