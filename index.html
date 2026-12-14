@@ -69,7 +69,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 <div class="o" id="tk"></div>
 <div id="quiet"><div>replaying recent proofs · next evaluation usually within ~40 min</div><button id="replay">replay last proofs</button></div>
 <div id="tag">a source of truth outside the machine — every decision pinned to the sun.</div>
-<div class="o" id="bot"><div id="cnt"><div>proofs found<b id="n1"><u>0</u></b></div><div>vortexes<b id="n2"><u>0</u></b></div><div>evaluations<b id="n4"><u>0</u></b></div><div>this session<b id="n3"><u>0</u></b></div></div><div id="rd"><div><span class="k">x-ray long</span> <span class="v" id="vxl">—</span></div><div><span class="k">x-ray short</span> <span class="v" id="vxs">—</span></div><canvas id="spark" width="300" height="48"></canvas><div><span class="k">kp</span> <span class="v" id="vkp">—</span></div><div><span class="k">spectral index</span> <span class="v" id="vsi">—</span></div><div><span class="k">activity</span> <span class="v" id="vact">—</span></div><div class="dim" id="upd"></div><div id="tmr"><span id="lp">last proof —</span> · <span id="nc">next check —</span></div></div></div>
+<div class="o" id="bot"><div id="cnt"><div id="rpl" style="position:absolute;margin-top:-16px;font-size:9px;letter-spacing:.2em;opacity:.6;text-transform:uppercase"></div><div>proofs found<b id="n1"><u>0</u></b></div><div>vortexes<b id="n2"><u>0</u></b></div><div>evaluations<b id="n4"><u>0</u></b></div><div>this session<b id="n3"><u>0</u></b></div></div><div id="rd"><div><span class="k">x-ray long</span> <span class="v" id="vxl">—</span></div><div><span class="k">x-ray short</span> <span class="v" id="vxs">—</span></div><canvas id="spark" width="300" height="48"></canvas><div><span class="k">kp</span> <span class="v" id="vkp">—</span></div><div><span class="k">spectral index</span> <span class="v" id="vsi">—</span></div><div><span class="k">activity</span> <span class="v" id="vact">—</span></div><div class="dim" id="upd"></div><div id="tmr"><span id="lp">last proof —</span> · <span id="nc">next check —</span></div></div></div>
 <script>
 (()=>{
 const MCP='https://mcp-production-80e2.up.railway.app';
@@ -86,7 +86,7 @@ let nAlive=0;
 const S={xl:3.7e-7,xs:1e-9,kp:2,si:0.988,act:'quiet',obs:0,light:499,dyn:null,noaa:null,src:'default'};
 const D={d:[.4,.4,.8],b:[.7,.7,.8],turb:.25,temp:.05};
 const st={proofs:0,vortex:0,session:0,shown:[0,0,0],flash:0,seen:new Set(),first:true,mcpFail:0,noaaFail:0,queue:[],vq:[],lastProof:0,nextPoll:0,noaaAt:0,spark:[]};
-const wps=[],vorts=[],tick=[],vbursts=[],waves=[];st.recent=[];st.evals=0;st.rq=[];st.bloom=0;st.bloomC='255,214,140';st.shown.push(0);
+const wps=[],vorts=[],tick=[],vbursts=[],waves=[];st.recent=[];st.evals=0;st.tally={p:0,v:0,e:0};st.rq=[];st.bloom=0;st.bloomC='255,214,140';st.shown.push(0);
 function resize(){
   const small=innerWidth<700;
   DPR=Math.min(window.devicePixelRatio||1,small?1.5:1.75);
@@ -151,6 +151,7 @@ function ingest(entries){
   }
   const fresh=list.filter(x=>!st.seen.has(x.key)).reverse();// oldest first
   fresh.forEach(x=>st.seen.add(x.key));
+  if(fresh.length){st.arI=0;const t=st.tally;t.p=t.v=t.e=0;st.shown[0]=st.shown[1]=st.shown[3]=0;const r=$('rpl');if(r)r.textContent='● live'}
   if(list[0]){S.dyn=list[0];recompute()}
   fresh.forEach(x=>{
     if(x.vortex){st.vortex++;if(st.vq.length<6)st.vq.push(x)}
@@ -332,7 +333,7 @@ function frame(ts){
   }
   ctx.globalAlpha=1;
   // counters
-  const tv=[st.proofs,st.vortex,st.session,st.evals];
+  const tv=[st.tally.p,st.tally.v,st.session,st.tally.e];
   for(let c=0;c<4;c++){const d=tv[c]-st.shown[c];if(d){st.shown[c]=Math.abs(d)<.5?tv[c]:st.shown[c]+d*Math.min(1,dt*3.2);
     const el=$('n'+(c+1)),u=el.firstChild,txt=Math.round(st.shown[c]).toLocaleString();
     if(u.textContent!==txt){u.textContent=txt;el.classList.remove('roll');void el.offsetWidth;el.classList.add('roll')}}}
@@ -349,22 +350,25 @@ function drawSpark(){
   const lx=w-2,ly=h-3-(sp[sp.length-1]-lo)/(hi-lo)*(h-6);g.beginPath();g.arc(lx,ly,2.6,0,TAU);g.fillStyle='#fff';g.fill();
 }
 const dur=ms=>{const s=Math.max(0,Math.round(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60),ss=s%60;return (h?h+'h ':'')+(h||m?m+'m ':'')+ss+'s'};
-function playReplay(x){
+function playReplay(x,i){
+  const t=st.tally;if(i===0){t.p=t.v=t.e=0;st.shown[0]=st.shown[1]=st.shown[3]=0}
+  t.e++;if(x.proof)t.p++;if(x.vortex)t.v++;
+  const r=$('rpl');if(r)r.textContent='↻ replay '+(i+1)+' of '+st.recent.length;
   burst(Object.assign({},x,{replay:true,live:false}));
   if(x.vortex)vortexBurst(x);
 }
 function replayLast(){
   if(!st.recent.length)return;
-  const x=st.recent[st.arI%st.recent.length];st.arI=(st.arI+1)%st.recent.length;
-  st.autoT=performance.now()+7000;playReplay(x);
+  const i=st.arI%st.recent.length,x=st.recent[i];st.arI=(i+1)%st.recent.length;
+  st.autoT=performance.now()+7000;playReplay(x,i);
 }
 function drainReplay(now){
   if(DEMO||!st.recent.length||st.queue.length)return;
   if(st.rq.length)return;
   if(now>=st.autoT){
     st.autoT=now+6500+Math.random()*1200;
-    const x=st.recent[st.arI%st.recent.length];st.arI=(st.arI+1)%st.recent.length;
-    playReplay(x);
+    const i=st.arI%st.recent.length,x=st.recent[i];st.arI=(i+1)%st.recent.length;
+    playReplay(x,i);
   }
 }
 function tickQuiet(now){
