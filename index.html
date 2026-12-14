@@ -151,14 +151,15 @@ function ingest(entries){
   }
   const fresh=list.filter(x=>!st.seen.has(x.key)).reverse();// oldest first
   fresh.forEach(x=>st.seen.add(x.key));
-  if(fresh.length){st.arI=0;const t=st.tally;t.p=t.v=t.e=0;st.shown[0]=st.shown[1]=st.shown[3]=0;const r=$('rpl');if(r)r.textContent='● live'}
+  if(fresh.length){st.arI=0;const r=$('rpl');if(r)r.textContent='● live'}
   if(list[0]){S.dyn=list[0];recompute()}
   fresh.forEach(x=>{
     if(x.vortex){st.vortex++;if(st.vq.length<6)st.vq.push(x)}
     st.evals++;st.recent.push(x);if(st.recent.length>10)st.recent.shift();
     x.live=true;st.rq.length=0;st.autoT=performance.now()+8000;
     if(st.queue.length<8)st.queue.push(x);else addTick(x);
-    if(x.proof){st.proofs++;st.session++;st.lastProof=Math.max(st.lastProof,x.t)}
+    if(x.proof){st.proofs++;st.lastProof=Math.max(st.lastProof,x.t)}
+    tallyOne(x);
   });
 }
 async function pollH(){
@@ -350,9 +351,11 @@ function drawSpark(){
   const lx=w-2,ly=h-3-(sp[sp.length-1]-lo)/(hi-lo)*(h-6);g.beginPath();g.arc(lx,ly,2.6,0,TAU);g.fillStyle='#fff';g.fill();
 }
 const dur=ms=>{const s=Math.max(0,Math.round(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60),ss=s%60;return (h?h+'h ':'')+(h||m?m+'m ':'')+ss+'s'};
+function tallyOne(x){
+  const t=st.tally;t.e++;if(x.proof){t.p++;st.session++}if(x.vortex)t.v++;
+}
 function playReplay(x,i){
-  const t=st.tally;if(i===0){t.p=t.v=t.e=0;st.shown[0]=st.shown[1]=st.shown[3]=0}
-  t.e++;if(x.proof)t.p++;if(x.vortex)t.v++;
+  tallyOne(x);
   const r=$('rpl');if(r)r.textContent='↻ replay '+(i+1)+' of '+st.recent.length;
   burst(Object.assign({},x,{replay:true,live:false}));
   if(x.vortex)vortexBurst(x);
