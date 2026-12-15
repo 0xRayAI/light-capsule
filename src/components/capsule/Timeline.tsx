@@ -46,6 +46,7 @@ export function Timeline({ evaluations, activeKey, now, onSelect }: Props) {
               style={{ left: `${((e.time - from) / span) * 100}%`, top: `${LANE[e.verdict] * 16 + 8}px` }}
               className="absolute -ml-2 -mt-2 flex size-4 items-center justify-center"
             >
+              {active ? <span key={e.key} className="replay-ring" /> : null}
               <span
                 className={cn(
                   "block rounded-full transition-transform",

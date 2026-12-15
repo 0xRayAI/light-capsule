@@ -345,7 +345,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
           className={cn("size-2 shrink-0 rounded-full", isLive ? "animate-live bg-primary" : "bg-muted-foreground")}
           aria-hidden="true"
         />
-        <span className="truncate" data-testid="capsule-status">
+        <span key={active?.key ?? status} className={cn("truncate", active && !paused && "replay-now")} data-testid="capsule-status">
           {status}
         </span>
       </p>
