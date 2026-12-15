@@ -116,7 +116,7 @@ export function SunPanel({ readings, now }: { readings: SunReadings; now: number
             ? "NOAA unreachable"
             : observedAt === null
               ? "Connecting to NOAA…"
-              : `Measured ${utcStamp(observedAt, false)} UTC · ${formatDuration(age ?? 0)} ago`}
+              : `Measured ${utcStamp(observedAt, false)} · ${formatDuration(age ?? 0)} ago`}
         </p>
       </header>
 

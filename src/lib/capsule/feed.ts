@@ -321,17 +321,23 @@ export function formatDuration(ms: number): string {
   return `${s}s`;
 }
 
-export const utcTime = (ms: number, seconds = true): string =>
-  new Date(ms).toISOString().slice(11, seconds ? 19 : 16);
+const pad2 = (n: number): string => String(n).padStart(2, "0");
+
+/** Clock time in the browser's local zone, "14:43" or "14:43:40". */
+export const utcTime = (ms: number, seconds = true): string => {
+  const d = new Date(ms);
+  const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return seconds ? `${hm}:${pad2(d.getSeconds())}` : hm;
+};
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
-/** UTC calendar date, "15 Dec" or "15 Dec 2026". */
+/** Local calendar date, "15 Dec" or "15 Dec 2026". */
 export const utcDate = (ms: number, year = false): string => {
   const d = new Date(ms);
-  const base = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()] ?? ""}`;
-  return year ? `${base} ${d.getUTCFullYear()}` : base;
+  const base = `${d.getDate()} ${MONTHS[d.getMonth()] ?? ""}`;
+  return year ? `${base} ${d.getFullYear()}` : base;
 };
 
-/** Date and time together, "15 Dec 14:43:40": every time on screen carries its date. */
+/** Date and time together in the browser's local zone. */
 export const utcStamp = (ms: number, seconds = true): string => `${utcDate(ms)} ${utcTime(ms, seconds)}`;

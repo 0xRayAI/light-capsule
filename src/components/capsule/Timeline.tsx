@@ -41,12 +41,17 @@ export function Timeline({ evaluations, activeKey, now, onSelect }: Props) {
               key={e.key}
               type="button"
               tabIndex={-1}
-              title={`${utcStamp(e.time)} UTC · ${VERDICT_META[e.verdict].label}${e.isVortex ? " · vortex" : ""}`}
+              title={`${utcStamp(e.time)} · ${VERDICT_META[e.verdict].label}${e.isVortex ? " · vortex" : ""}`}
               onClick={() => onSelect(e)}
               style={{ left: `${((e.time - from) / span) * 100}%`, top: `${LANE[e.verdict] * 16 + 8}px` }}
               className="absolute -ml-2 -mt-2 flex size-4 items-center justify-center"
             >
               {active ? <span key={e.key} className="replay-ring" /> : null}
+              {active ? (
+                <span className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap font-mono text-[10px] tabular-nums text-foreground">
+                  {utcTime(e.time, false)}
+                </span>
+              ) : null}
               <span
                 className={cn(
                   "block rounded-full transition-transform",

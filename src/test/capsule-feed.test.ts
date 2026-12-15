@@ -141,11 +141,14 @@ describe("NOAA readings", () => {
     expect(flareClass(1.2e-4)).toBe("X1.2");
   });
 
-  it("shows the UTC date with every time, so a replay from yesterday is not mistaken for today", () => {
+  it("shows the browser's local date with every time", () => {
     const lateEvening = Date.UTC(2026, 11, 14, 23, 59, 30);
-    expect(utcStamp(lateEvening)).toBe("14 Dec 23:59:30");
-    expect(utcStamp(lateEvening + 60_000, false)).toBe("15 Dec 00:00");
-    expect(utcDate(lateEvening, true)).toBe("14 Dec 2026");
+    const d = new Date(lateEvening);
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const pad = (n: number) => String(n).padStart(2, "0");
+    expect(utcTime(lateEvening)).toBe(`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`);
+    expect(utcDate(lateEvening, true)).toBe(`${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`);
+    expect(utcStamp(lateEvening)).toBe(`${utcDate(lateEvening)} ${utcTime(lateEvening)}`);
   });
 });
 

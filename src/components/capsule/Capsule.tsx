@@ -91,6 +91,25 @@ interface Props {
   onExitDemo: () => void;
 }
 
+function RecentTimes({ items }: { items: Evaluation[] }) {
+  if (!items.length) return null;
+  return (
+    <ul className="flex flex-col items-end gap-0.5 font-mono text-[11px] tabular-nums leading-4" aria-hidden="true">
+      {items.map((e, i) => (
+        <li
+          key={`${e.key}-${i}`}
+          style={{
+            opacity: Math.max(0.18, 0.95 - i * 0.13),
+            color: e.verdict === "PASS" ? "#ffe2a8" : e.verdict === "REJECT" ? "#e0604f" : "#ffb454",
+          }}
+        >
+          {utcTime(e.time)}  ◆  {VERDICT_META[e.verdict].short}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<CapsuleEngine | null>(null);
@@ -107,6 +126,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [sheet, setSheet] = useState<"sun" | "evals" | null>(null);
   const [streamed, setStreamed] = useState(0);
+  const [ticks, setTicks] = useState<Evaluation[]>([]);
 
   const evaluations = useMemo(() => (demo ? demoEvals : (history.data ?? [])), [demo, demoEvals, history.data]);
   const replayRun = useMemo(() => replaySinceLast(evaluations), [evaluations]);
@@ -220,6 +240,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
       seal: sealsRef.current[e.key]?.seal ?? "open",
     });
     setActive({ key: e.key, mode, index, total });
+    setTicks((prev) => [e, ...prev.filter((row) => row.key !== e.key)].slice(0, 7));
     if (mode === "replay") setReplayExtra((base) => addNewTotals(base, [e]));
   }, []);
 
@@ -331,8 +352,8 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
     else if (active.mode === "demo") status = `Simulated evaluation · ${v}`;
     else
       status = active.total
-        ? `Replay ${active.index}/${active.total} · ${utcStamp(activeEval.time, false)} UTC · ${v}`
-        : `Replay · ${utcStamp(activeEval.time, false)} UTC · ${v}`;
+        ? `Replay ${active.index}/${active.total} · ${utcStamp(activeEval.time, false)} · ${v}`
+        : `Replay · ${utcStamp(activeEval.time, false)} · ${v}`;
   } else if (dynamoState === "ready") status = "Live · waiting for the next evaluation";
 
   const isLive = !paused && dynamoState === "ready" && !dynamoStale;
@@ -412,7 +433,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
 
         <div className="text-legible hidden text-center md:block">
           <p className="eyebrow">Light departed the Sun</p>
-          <p className="mt-1 font-mono text-[18px] tabular-nums text-primary">{leftSun}<span className="ml-2 text-[11px] text-muted-foreground">UTC · {utcDate(now - LIGHT_SECONDS * 1000, true)}</span></p>
+          <p className="mt-1 font-mono text-[18px] tabular-nums text-primary">{leftSun}<span className="ml-2 text-[11px] text-muted-foreground">{utcDate(now - LIGHT_SECONDS * 1000, true)}</span></p>
         </div>
 
         <div className="pointer-events-auto flex items-center justify-end gap-2">
@@ -459,15 +480,17 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
       <div className="signal-timeline panel absolute z-10 flex-col gap-3 p-4">
         <p className="eyebrow">03 / Live stream</p>
         {statusLine}
+        <RecentTimes items={ticks} />
         <Timeline evaluations={evaluations} activeKey={active?.key ?? null} now={now} onSelect={setSelected} />
       </div>
 
       {/* Phone and tablet: a dock that opens each panel */}
       <div className="mobile-dock panel absolute inset-x-3 bottom-3 z-10 flex flex-col gap-3 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <p className="text-[13px] text-muted-foreground md:hidden">
-          This light left the Sun at <span className="font-mono tabular-nums text-primary">{leftSun}</span> UTC · {utcDate(now - LIGHT_SECONDS * 1000, true)}
+          This light left the Sun at <span className="font-mono tabular-nums text-primary">{leftSun}</span> · {utcDate(now - LIGHT_SECONDS * 1000, true)}
         </p>
         {statusLine}
+        <RecentTimes items={ticks} />
         <div className="hidden sm:block">
           <Timeline evaluations={evaluations} activeKey={active?.key ?? null} now={now} onSelect={setSelected} />
         </div>

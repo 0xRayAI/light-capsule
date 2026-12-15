@@ -70,7 +70,7 @@ export function EvaluationDetail({ evaluation: e, seal, onClose, onReplay }: Pro
               {e.proposal || "Untitled proposal"}
             </DialogTitle>
             <DialogDescription>
-              Evaluated {utcDate(e.time, true)} at {utcTime(e.time)} UTC
+              Evaluated {utcDate(e.time, true)} at {utcTime(e.time)}
               {e.reason ? ` — ${e.reason}` : ""}
             </DialogDescription>
           </DialogHeader>
@@ -91,8 +91,8 @@ export function EvaluationDetail({ evaluation: e, seal, onClose, onReplay }: Pro
           <div>
             <h3 className="eyebrow">Pinned to this sunlight</h3>
             <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3">
-              <Fact label="Left the Sun" value={e.emittedAt ? `${utcStamp(e.emittedAt)} UTC` : "—"} />
-              <Fact label="Measured by NOAA" value={e.observedAt ? `${utcStamp(e.observedAt)} UTC` : "—"} />
+              <Fact label="Left the Sun" value={e.emittedAt ? utcStamp(e.emittedAt) : "—"} />
+              <Fact label="Measured by NOAA" value={e.observedAt ? utcStamp(e.observedAt) : "—"} />
               <Fact label="X-ray long" value={e.solar.xrayLong === null ? "—" : `${flareClass(e.solar.xrayLong)} · ${e.solar.xrayLong.toExponential(2)}`} />
               <Fact label="Kp · spectral index" value={`${e.solar.kp ?? "—"} · ${e.solar.spectralIndex?.toFixed(3) ?? "—"}`} />
               <Fact label="Solar reference TDF" value={e.tdf ?? "—"} />
