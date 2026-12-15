@@ -26,7 +26,6 @@ export interface BurstInput {
   tdf: string | null;
   vortexAlignment: number | null;
   mode: "live" | "replay" | "demo";
-  seal?: "open" | "match" | "diff";
 }
 
 const TAU = Math.PI * 2;
@@ -114,7 +113,6 @@ interface Waypoint {
   line1: string;
   line2: string;
   swirl: number;
-  seal: "open" | "match" | "diff";
 }
 interface VortexBurst {
   ang: number;
@@ -147,17 +145,6 @@ export class CapsuleEngine {
   private selected: BurstInput | null = null;
   private small = false;
   private solarObserved = false;
-  private readonly motes: Array<{
-    alive: boolean;
-    p: number;
-    ang: number;
-    sp: number;
-    sw: number;
-    sd: number;
-    band: Band;
-  }> = [];
-  private readonly moteFree: number[] = [];
-  private readonly moteAcc = [0, 0, 0];
   private readonly beams = Array.from({ length: 210 }, (_, i) => ({
     band: (i % 3) as Band,
     angle: Math.random() * TAU,
@@ -208,10 +195,6 @@ export class CapsuleEngine {
         [1, "rgba(110,10,10,0)"],
       ]),
     };
-    for (let i = 0; i < 700; i++) {
-      this.motes.push({ alive: false, p: 0, ang: 0, sp: 0, sw: 0, sd: 1, band: 0 });
-      this.moteFree.push(i);
-    }
     this.buildSprites();
     this.resize();
     window.addEventListener("resize", this.onResize);
@@ -326,7 +309,6 @@ export class CapsuleEngine {
       line1: `${prefix} · ${VERDICT_TEXT[x.verdict]}`,
       line2: x.id,
       swirl: (Math.random() - 0.5) * 1.2,
-      seal: x.seal ?? "open",
     });
     if (this.waypoints.length > 6) this.waypoints.shift();
     if (x.vortexAlignment !== null && x.vortexAlignment >= 0.75) {
@@ -440,58 +422,6 @@ export class CapsuleEngine {
         ctx.lineTo(this.px, this.py);
         ctx.stroke();
       }
-      for (let band = 0; band < 3; band++) {
-        const strength = strengths[band] ?? 0;
-        if (strength <= 0) continue;
-        this.moteAcc[band] = (this.moteAcc[band] ?? 0) + 36 * strength * dt;
-        while ((this.moteAcc[band] ?? 0) >= 1 && this.moteFree.length) {
-          this.moteAcc[band] = (this.moteAcc[band] ?? 0) - 1;
-          const i = this.moteFree.pop();
-          if (i === undefined) break;
-          const mote = this.motes[i];
-          if (!mote) break;
-          mote.alive = true;
-          mote.p = Math.random() * 0.02;
-          mote.ang = Math.random() * TAU;
-          mote.sp = 0.16 + Math.random() * 0.18;
-          mote.sw = (Math.random() - 0.5) * 2;
-          mote.sd = 0.5 + Math.random();
-          mote.band = band as Band;
-        }
-      }
-      for (let i = 0; i < this.motes.length; i++) {
-        const mote = this.motes[i];
-        if (!mote?.alive) continue;
-        mote.p += mote.sp * dt * (0.85 + (strengths[0] ?? 0) * 0.4);
-        if (mote.p >= 1) {
-          mote.alive = false;
-          this.moteFree.push(i);
-          continue;
-        }
-        const strength = strengths[mote.band] ?? 0;
-        const al = Math.min(
-          1,
-          strength * (0.35 + 0.65 * Math.min(1, mote.p * 2.5)) * (mote.p > 0.88 ? (1 - mote.p) / 0.12 : 1),
-        );
-        if (al < 0.02) continue;
-        const size = (1.4 + 8 * Math.pow(mote.p, 1.2)) * mote.sd * dpr;
-        this.pos(mote.ang, mote.p, mote.sw);
-        const x = this.px;
-        const y = this.py;
-        this.pos(mote.ang, Math.max(0, mote.p - 0.02 - 0.04 * mote.p), mote.sw);
-        const rgb = BAND_RGB[mote.band].join(",");
-        ctx.globalAlpha = al;
-        ctx.strokeStyle = `rgba(${rgb},1)`;
-        ctx.lineWidth = Math.max(0.8 * dpr, size * 0.35);
-        ctx.beginPath();
-        ctx.moveTo(this.px, this.py);
-        ctx.lineTo(x, y);
-        ctx.stroke();
-        if (size > 2 * dpr) {
-          ctx.globalAlpha = al * 0.65;
-          ctx.drawImage(this.sprites[mote.band], x - size * 1.6, y - size * 1.6, size * 3.2, size * 3.2);
-        }
-      }
       ctx.globalAlpha = 1;
     }
     const minDim = Math.min(W, H);
@@ -517,10 +447,7 @@ export class CapsuleEngine {
       const dirY = (toSunY / toSun) * lean;
       const coneR = (depth: number) => rv * (0.05 + 0.95 * Math.pow(1 - depth, 1.9));
       const rejected = v.verdict === "REJECT";
-      // An approved vortex is drawn after the verdict burst so the proof shockwave
-      // does not cover it. Rejected funnels stay here, dim and red.
-      if (!rejected) return true;
-      const show = fade * grow * 0.38;
+      const show = fade * grow * (rejected ? 0.38 : 1);
 
       // The dark throat, so the centre reads as depth rather than glow.
       const tx = vx + dirX;
@@ -538,7 +465,7 @@ export class CapsuleEngine {
       ctx.globalCompositeOperation = "lighter";
 
       // Cone walls: rings that tighten, dim and turn faster the deeper they sit.
-      ctx.strokeStyle = "#d9463a";
+      ctx.strokeStyle = rejected ? "#d9463a" : "rgba(150,225,255,.9)";
       for (let k = 0; k < 8; k++) {
         const depth = k / 8;
         const turn = v.rot * (0.5 + depth * 1.6) + k * 0.9;
@@ -558,7 +485,7 @@ export class CapsuleEngine {
           const sz = (1.1 + (1 - depth) * 7.4) * dpr * (0.6 + v.p);
           ctx.globalAlpha = Math.max(0, show * (0.95 - depth * 0.8));
           ctx.drawImage(
-            this.verdictSprites.REJECT,
+            rejected ? this.verdictSprites.REJECT : ((a + q) % 2 ? this.sprites[1] : this.sprites[2]),
             vx + dirX * depth + Math.cos(th) * rr - sz,
             vy + dirY * depth + Math.sin(th) * rr - sz,
             sz * 2,
@@ -573,7 +500,7 @@ export class CapsuleEngine {
         const tw = ctx.measureText(text).width;
         const lx = clamp(vx - tw / 2, 8, W - tw - 8);
         const ly = clamp(vy + rv * 1.05 + fs * 1.4, fs * 2, H - fs * 2);
-        this.label([text], lx, ly, fs, "#ff9a8a", fade);
+        this.label([text], lx, ly, fs, rejected ? "#ff9a8a" : "#bfe9ff", fade);
       }
       return true;
     });
@@ -633,54 +560,6 @@ export class CapsuleEngine {
       return true;
     });
 
-    // Approved vortexes, from the original capsule: a bright spiral on top of the proof burst.
-    for (const v of this.vortexBursts) {
-      if (v.verdict === "REJECT") continue;
-      this.pos(v.ang, v.p, v.swirl);
-      const vx = this.px;
-      const vy = this.py;
-      const rv = (10 + minDim * 0.32 * Math.pow(v.p, 1.25)) * 0.6;
-      const fade = (v.p < 0.1 ? v.p / 0.1 : 1) * (v.p > 0.8 ? (0.98 - v.p) / 0.18 : 1);
-      const grow = Math.min(1, v.p * 4);
-      ctx.globalCompositeOperation = "lighter";
-      for (let a = 0; a < 4; a++) {
-        for (let q = 1; q <= 22; q++) {
-          const depth = q / 22;
-          const th = (a * TAU) / 4 + v.rot + depth * 3.4;
-          const rr = rv * depth;
-          const sz = (2.2 + depth * 7) * dpr * (0.6 + v.p);
-          ctx.globalAlpha = Math.max(0, fade * (1 - depth * 0.45) * 0.95 * grow);
-          ctx.drawImage(
-            (a + q) % 2 ? this.sprites[1] : this.sprites[2],
-            vx + Math.cos(th) * rr - sz,
-            vy + Math.sin(th) * rr - sz,
-            sz * 2,
-            sz * 2,
-          );
-        }
-      }
-      const core = rv * 0.35;
-      ctx.globalAlpha = fade * 0.9 * grow;
-      ctx.drawImage(this.verdictSprites.PASS, vx - core, vy - core, core * 2, core * 2);
-      ctx.globalAlpha = fade * 0.8;
-      ctx.strokeStyle = "rgba(150,225,255,.9)";
-      ctx.lineWidth = 1.2 * dpr;
-      ctx.beginPath();
-      ctx.arc(vx, vy, rv * 1.05, -v.rot, TAU - v.rot - 0.9);
-      ctx.stroke();
-      if (v.p > 0.1) {
-        const fs = Math.round((9 + v.p * 8) * dpr);
-        const text = `✦ vortex ${v.alignment.toFixed(3)} · ${VERDICT_TEXT[v.verdict]}`;
-        ctx.font = `400 ${fs}px ${LABEL_FONT}`;
-        const tw = ctx.measureText(text).width;
-        let lx = vx - rv * 1.1 - 6 * dpr - tw;
-        if (lx < 8) lx = vx + rv * 1.1 + 6 * dpr;
-        lx = clamp(lx, 8, W - tw - 8);
-        const ly = clamp(vy + rv * 0.4, fs * 2, H - fs * 3);
-        this.label([text], lx, ly, fs, "#bfe9ff", fade);
-      }
-    }
-
     // Waypoints: one labelled marker per evaluation, readable once clear of the Sun's glare.
     ctx.textBaseline = "middle";
     this.waypoints = this.waypoints.filter((w) => {
@@ -696,14 +575,6 @@ export class CapsuleEngine {
       const fade = (w.age > end ? Math.max(0, 1 - (w.age - end) / 1.4) : 1) * Math.min(1, w.age * 3);
       ctx.globalAlpha = fade;
       ctx.drawImage(this.verdictSprites[w.key], x - s * 2, y - s * 2, s * 4, s * 4);
-      const ring = w.seal === "match" ? "rgba(80,230,200,.95)" : w.seal === "diff" ? "rgba(220,90,70,.85)" : "rgba(255,255,255,.55)";
-      ctx.globalAlpha = fade * (w.seal === "match" ? 0.95 : 0.45);
-      ctx.strokeStyle = ring;
-      ctx.lineWidth = (w.seal === "match" ? 2.4 : 1.15) * dpr;
-      ctx.beginPath();
-      ctx.arc(x, y, s * 1.7, 0, TAU);
-      ctx.stroke();
-      ctx.globalAlpha = fade;
       ctx.strokeStyle = "rgba(255,255,255,.9)";
       ctx.lineWidth = 1.2 * dpr;
       ctx.beginPath();
