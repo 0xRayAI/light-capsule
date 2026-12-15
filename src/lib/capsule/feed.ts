@@ -134,6 +134,17 @@ export function parseHistory(json: unknown): Evaluation[] {
 export const RUN_GAP_MS = 10 * 60_000;
 
 /** Latest contiguous run, newest first. Never includes earlier runs. */
+/** How many evaluations to keep replaying after the latest one, until a newer row arrives. */
+export const REPLAY_SINCE_LAST = 10;
+
+/**
+ * The stretch to replay while waiting: the latest evaluation and the ones just
+ * before it, oldest first. A newer row replaces the stretch.
+ */
+export function replaySinceLast(evals: readonly Evaluation[]): Evaluation[] {
+  return evals.slice(0, REPLAY_SINCE_LAST).slice().reverse();
+}
+
 export function mostRecentRun(evals: readonly Evaluation[]): Evaluation[] {
   const sorted = [...evals].sort((a, b) => b.time - a.time);
   let end = 1;

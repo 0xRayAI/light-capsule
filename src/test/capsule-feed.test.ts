@@ -6,6 +6,7 @@ import {
   countUpTotals,
   normalizeEntry,
   mostRecentRun,
+  replaySinceLast,
   RUN_GAP_MS,
   parseHistory,
   parseKp,
@@ -89,6 +90,14 @@ describe("latest run", () => {
   it("includes the ten-minute boundary but excludes larger gaps", () => {
     expect(RUN_GAP_MS).toBe(600_000);
     expect(mostRecentRun([at(45), at(35), at(24)])).toHaveLength(2);
+  });
+
+  it("replays the latest evaluation and the ones just before it until a newer row arrives", () => {
+    const history = Array.from({ length: 12 }, (_, i) => at(11 - i, i % 2 ? "REJECT" : "PASS"));
+    const replay = replaySinceLast(history);
+    expect(replay).toHaveLength(10);
+    expect(replay[0]?.proposal).toBe("proposal-2");
+    expect(replay[9]?.proposal).toBe("proposal-11");
   });
 
   it("switches to a new isolated run when new data arrives", () => {

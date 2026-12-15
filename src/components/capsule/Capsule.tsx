@@ -15,7 +15,7 @@ import {
   addNewTotals,
   flareClass,
   formatDuration,
-  mostRecentRun,
+  replaySinceLast,
   replayProgress,
   summarize,
   takeNew,
@@ -108,7 +108,8 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const [streamed, setStreamed] = useState(0);
 
   const evaluations = useMemo(() => (demo ? demoEvals : (history.data ?? [])), [demo, demoEvals, history.data]);
-  const replayRun = useMemo(() => mostRecentRun(evaluations), [evaluations]);
+  const replayRun = useMemo(() => replaySinceLast(evaluations), [evaluations]);
+  const replayId = replayRun.map((e) => e.key).join("\n");
   const [realTotals, setRealTotals] = useState(() => summarize([]));
   const demoSummary = useMemo(() => summarize(demoEvals), [demoEvals]);
   const summary = demo ? demoSummary : realTotals;
@@ -233,9 +234,9 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
     if (!fresh.length) return;
     setRealTotals((base) => addNewTotals(base, fresh));
     setSessionNew((n) => n + fresh.length);
-    liveQueue.current = fresh.filter((e) => replayRun.some((r) => r.key === e.key));
+    liveQueue.current = fresh;
     liveShown.current = [];
-  }, [history.data, replayRun]);
+  }, [history.data]);
 
   const demoCount = useRef(0);
   useEffect(() => {
@@ -255,12 +256,18 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
     };
   }, [demo, paused, fire]);
 
-  // Replay only the newest run. Fresh data interrupts it with one live burst at a time.
+  const replayRef = useRef(replayRun);
+  replayRef.current = replayRun;
+
+  // Replay the evaluations since the latest one until a newer row arrives.
+  // Fresh data interrupts the loop with one live burst at a time.
+  // The timer stays up while a refetch returns the same ten.
   useEffect(() => {
     if (demo) return;
     setStreamed(0);
     setActive(null);
-    if (paused || !replayRun.length) return;
+    const run = replayRef.current;
+    if (paused || !run.length) return;
     let index = 0;
     const step = () => {
       if (document.hidden) return;
@@ -272,12 +279,14 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
         return;
       }
       liveShown.current = [];
-      const i = index % replayRun.length;
+      const current = replayRef.current;
+      if (!current.length) return;
+      const i = index % current.length;
       index = i + 1;
-      const e = replayRun[replayRun.length - 1 - i];
+      const e = current[i];
       if (e) {
         setStreamed(i + 1);
-        fire(e, "replay", i + 1, replayRun.length);
+        fire(e, "replay", i + 1, current.length);
       }
     };
     const first = window.setTimeout(step, liveQueue.current.length ? 100 : 1500);
@@ -286,7 +295,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
       window.clearTimeout(first);
       window.clearInterval(id);
     };
-  }, [paused, demo, replayRun, fire]);
+  }, [paused, demo, replayId, fire]);
 
   // The tally follows the stream and holds while a new live evaluation is shown.
   const replayTally = useMemo(

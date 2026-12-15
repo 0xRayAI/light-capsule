@@ -147,6 +147,17 @@ export class CapsuleEngine {
   private selected: BurstInput | null = null;
   private small = false;
   private solarObserved = false;
+  private readonly motes: Array<{
+    alive: boolean;
+    p: number;
+    ang: number;
+    sp: number;
+    sw: number;
+    sd: number;
+    band: Band;
+  }> = [];
+  private readonly moteFree: number[] = [];
+  private readonly moteAcc = [0, 0, 0];
   private readonly beams = Array.from({ length: 210 }, (_, i) => ({
     band: (i % 3) as Band,
     angle: Math.random() * TAU,
@@ -197,6 +208,10 @@ export class CapsuleEngine {
         [1, "rgba(110,10,10,0)"],
       ]),
     };
+    for (let i = 0; i < 700; i++) {
+      this.motes.push({ alive: false, p: 0, ang: 0, sp: 0, sw: 0, sd: 1, band: 0 });
+      this.moteFree.push(i);
+    }
     this.buildSprites();
     this.resize();
     window.addEventListener("resize", this.onResize);
@@ -424,6 +439,58 @@ export class CapsuleEngine {
         ctx.moveTo(x0, y0);
         ctx.lineTo(this.px, this.py);
         ctx.stroke();
+      }
+      for (let band = 0; band < 3; band++) {
+        const strength = strengths[band] ?? 0;
+        if (strength <= 0) continue;
+        this.moteAcc[band] = (this.moteAcc[band] ?? 0) + 36 * strength * dt;
+        while ((this.moteAcc[band] ?? 0) >= 1 && this.moteFree.length) {
+          this.moteAcc[band] = (this.moteAcc[band] ?? 0) - 1;
+          const i = this.moteFree.pop();
+          if (i === undefined) break;
+          const mote = this.motes[i];
+          if (!mote) break;
+          mote.alive = true;
+          mote.p = Math.random() * 0.02;
+          mote.ang = Math.random() * TAU;
+          mote.sp = 0.16 + Math.random() * 0.18;
+          mote.sw = (Math.random() - 0.5) * 2;
+          mote.sd = 0.5 + Math.random();
+          mote.band = band as Band;
+        }
+      }
+      for (let i = 0; i < this.motes.length; i++) {
+        const mote = this.motes[i];
+        if (!mote?.alive) continue;
+        mote.p += mote.sp * dt * (0.85 + (strengths[0] ?? 0) * 0.4);
+        if (mote.p >= 1) {
+          mote.alive = false;
+          this.moteFree.push(i);
+          continue;
+        }
+        const strength = strengths[mote.band] ?? 0;
+        const al = Math.min(
+          1,
+          strength * (0.35 + 0.65 * Math.min(1, mote.p * 2.5)) * (mote.p > 0.88 ? (1 - mote.p) / 0.12 : 1),
+        );
+        if (al < 0.02) continue;
+        const size = (1.4 + 8 * Math.pow(mote.p, 1.2)) * mote.sd * dpr;
+        this.pos(mote.ang, mote.p, mote.sw);
+        const x = this.px;
+        const y = this.py;
+        this.pos(mote.ang, Math.max(0, mote.p - 0.02 - 0.04 * mote.p), mote.sw);
+        const rgb = BAND_RGB[mote.band].join(",");
+        ctx.globalAlpha = al;
+        ctx.strokeStyle = `rgba(${rgb},1)`;
+        ctx.lineWidth = Math.max(0.8 * dpr, size * 0.35);
+        ctx.beginPath();
+        ctx.moveTo(this.px, this.py);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        if (size > 2 * dpr) {
+          ctx.globalAlpha = al * 0.65;
+          ctx.drawImage(this.sprites[mote.band], x - size * 1.6, y - size * 1.6, size * 3.2, size * 3.2);
+        }
       }
       ctx.globalAlpha = 1;
     }
