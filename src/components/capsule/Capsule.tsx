@@ -91,25 +91,6 @@ interface Props {
   onExitDemo: () => void;
 }
 
-function RecentTimes({ items }: { items: Evaluation[] }) {
-  if (!items.length) return null;
-  return (
-    <ul className="flex flex-col items-end gap-0.5 font-mono text-[11px] tabular-nums leading-4" aria-hidden="true">
-      {items.map((e, i) => (
-        <li
-          key={`${e.key}-${i}`}
-          style={{
-            opacity: Math.max(0.18, 0.95 - i * 0.13),
-            color: e.verdict === "PASS" ? "#ffe2a8" : e.verdict === "REJECT" ? "#e0604f" : "#ffb454",
-          }}
-        >
-          {utcTime(e.time)}  ◆  {VERDICT_META[e.verdict].short}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<CapsuleEngine | null>(null);
@@ -126,7 +107,6 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [sheet, setSheet] = useState<"sun" | "evals" | null>(null);
   const [streamed, setStreamed] = useState(0);
-  const [ticks, setTicks] = useState<Evaluation[]>([]);
 
   const evaluations = useMemo(() => (demo ? demoEvals : (history.data ?? [])), [demo, demoEvals, history.data]);
   const replayRun = useMemo(() => replaySinceLast(evaluations), [evaluations]);
@@ -240,7 +220,6 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
       seal: sealsRef.current[e.key]?.seal ?? "open",
     });
     setActive({ key: e.key, mode, index, total });
-    setTicks((prev) => [e, ...prev.filter((row) => row.key !== e.key)].slice(0, 7));
     if (mode === "replay") setReplayExtra((base) => addNewTotals(base, [e]));
   }, []);
 
@@ -480,7 +459,6 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
       <div className="signal-timeline panel absolute z-10 flex-col gap-3 p-4">
         <p className="eyebrow">03 / Live stream</p>
         {statusLine}
-        <RecentTimes items={ticks} />
         <Timeline evaluations={evaluations} activeKey={active?.key ?? null} now={now} onSelect={setSelected} />
       </div>
 
@@ -490,7 +468,6 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
           This light left the Sun at <span className="font-mono tabular-nums text-primary">{leftSun}</span> · {utcDate(now - LIGHT_SECONDS * 1000, true)}
         </p>
         {statusLine}
-        <RecentTimes items={ticks} />
         <div className="hidden sm:block">
           <Timeline evaluations={evaluations} activeKey={active?.key ?? null} now={now} onSelect={setSelected} />
         </div>
