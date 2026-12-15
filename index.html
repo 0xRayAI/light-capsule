@@ -52,6 +52,9 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #btn:hover{opacity:1}
 #how{position:fixed;top:max(74px,calc(env(safe-area-inset-top) + 60px));left:16px;max-width:min(360px,calc(100vw - 32px));font-size:12px;line-height:1.55;background:rgba(0,0,0,.62);border:1px solid rgba(255,255,255,.14);padding:11px 14px;border-radius:10px;display:none;backdrop-filter:blur(6px)}
 #how.on{display:block}
+#seal{position:fixed;left:16px;bottom:max(120px,calc(env(safe-area-inset-bottom) + 112px));max-width:min(340px,calc(100vw - 32px));font-size:12px;line-height:1.45;background:rgba(0,0,0,.72);border:1px solid rgba(255,255,255,.16);padding:10px 12px;border-radius:10px;display:none}
+#seal.on{display:block}
+#seal b{font-weight:500}
 #quiet{position:fixed;left:0;right:0;top:64%;text-align:center;font-size:13px;letter-spacing:.16em;opacity:0;transition:opacity 1.5s;pointer-events:none;text-shadow:0 0 14px #000}
 #quiet.on{opacity:.78}
 #quiet .qs{font-size:10px;letter-spacing:.2em;text-transform:uppercase;opacity:.6;margin-top:4px}
@@ -68,11 +71,13 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 <div class="o up" id="tr"><div><span style="color:#ffa838">orange</span> — X-ray long 0.1–0.8 nm<i style="color:#ffa838"></i></div><div><span style="color:#7ccfff">blue</span> — X-ray short 0.05–0.4 nm<i style="color:#46bcff"></i></div><div><span style="color:#f08ade">pink</span> — spectral index<i style="color:#e85cd2"></i></div></div>
 <div class="o" id="tk"></div>
 <div id="quiet"><div>replaying recent proofs · next evaluation usually within ~40 min</div><button id="replay">replay last proofs</button></div>
+<div id="seal"></div>
 <div id="tag">a source of truth outside the machine — every decision pinned to the sun.</div>
 <div class="o" id="bot"><div id="cnt"><div id="rpl" style="position:absolute;margin-top:-16px;font-size:9px;letter-spacing:.2em;opacity:.6;text-transform:uppercase"></div><div>proofs found<b id="n1"><u>0</u></b></div><div>vortexes<b id="n2"><u>0</u></b></div><div>evaluations<b id="n4"><u>0</u></b></div><div>this session<b id="n3"><u>0</u></b></div></div><div id="rd"><div><span class="k">x-ray long</span> <span class="v" id="vxl">—</span></div><div><span class="k">x-ray short</span> <span class="v" id="vxs">—</span></div><canvas id="spark" width="300" height="48"></canvas><div><span class="k">kp</span> <span class="v" id="vkp">—</span></div><div><span class="k">spectral index</span> <span class="v" id="vsi">—</span></div><div><span class="k">activity</span> <span class="v" id="vact">—</span></div><div class="dim" id="upd"></div><div id="tmr"><span id="lp">last proof —</span> · <span id="nc">next check —</span></div></div></div>
 <script>
 (()=>{
 const MCP='https://mcp-production-80e2.up.railway.app';
+const BASE_V2='0x1758b2DBf3D050B76FF2B115082bfAdBCA6662d4';
 const NOAA_X='https://services.swpc.noaa.gov/json/goes/primary/xrays-6-hour.json';
 const NOAA_K='https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json';
 const VT=0.75, Q=new URLSearchParams(location.search), DEMO=Q.has('demo');
@@ -133,7 +138,8 @@ function norm(e){
   const key=(r.evaluatedAtMs||e.timestamp)+'|'+String(e.proposal||'').slice(0,48);
   let id=hash?hash.slice(0,8):tdf?'t'+String(tdf).slice(-7):'';
   if(!id){let h=5381;for(const ch of key)h=((h<<5)+h+ch.charCodeAt(0))>>>0;id=h.toString(16).padStart(8,'0')}
-  return{key,verdict,proof:verdict==='PASS',va:+r.vortexAlignment||0,vortex:(+r.vortexAlignment||0)>=VT,t:Date.parse(e.timestamp)||Date.now(),id,tdf,
+  return{key,verdict,proof:verdict==='PASS',va:+r.vortexAlignment||0,vortex:(+r.vortexAlignment||0)>=VT,t:Date.parse(e.timestamp)||Date.now(),id,tdf,hash,
+    times:sp.observationTimes||null,values:v&&v.xrayLong!=null?v:null,seal:hash?'pend':'open',note:'',
     obs:Date.parse(sp.observationTime)||0,light:sp.lightTimeSeconds,xl:v.xrayLong!=null?v.xrayLong:sc.xrayLong,xs:v.xrayShort,kp:v.kp!=null?v.kp:sc.kpIndex,si:v.spectralIndex,act:v.activityLevel||sc.solarActivityLevel};
 }
 function ingest(entries){
@@ -142,7 +148,7 @@ function ingest(entries){
     st.first=false;
     for(const x of list){st.seen.add(x.key);st.evals++;if(x.proof)st.proofs++;if(x.vortex)st.vortex++}
     st.recent=list.slice(0,10).reverse();st.autoT=performance.now()+2500;st.arI=0;
-    st.recent.forEach(x=>addTick(x));
+    st.recent.forEach(x=>{addTick(x);verifySeal(x)});
     const lp=list.filter(x=>x.proof).map(x=>x.t);if(lp.length)st.lastProof=Math.max.apply(null,lp);
     if(list[0]&&Date.now()-list[0].t<10*60e3){list[0].live=true;st.queue.push(list[0])}
     if(list[0]){S.dyn=list[0];recompute()}
@@ -154,6 +160,7 @@ function ingest(entries){
   if(fresh.length){st.arI=0;const r=$('rpl');if(r)r.textContent='● live'}
   if(list[0]){S.dyn=list[0];recompute()}
   fresh.forEach(x=>{
+    verifySeal(x);
     if(x.vortex){st.vortex++;if(st.vq.length<6)st.vq.push(x)}
     st.evals++;st.recent.push(x);if(st.recent.length>10)st.recent.shift();
     x.live=true;st.rq.length=0;st.autoT=performance.now()+8000;
@@ -193,13 +200,31 @@ function drawTick(){
   const el=$('tk');el.textContent='';
   tick.forEach((k,i)=>{const d=document.createElement('div');d.textContent=k.txt;d.style.color=k.v==='PASS'?'#ffe2a8':k.v==='REJECT'?'#e0604f':'#ffb454';d.style.opacity=Math.max(.12,.9-i*.14);el.appendChild(d)});
 }
+function canonicalJson(value){
+  if(Array.isArray(value)) return '['+value.map(canonicalJson).join(',')+']';
+  if(value&&typeof value==='object') return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+canonicalJson(value[k])).join(',')+'}';
+  return JSON.stringify(value)??'null';
+}
+async function sha256hex(text){
+  const buf=await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf),b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function verifySeal(x){
+  if(!x.hash||!x.times||!x.values){x.seal='open';return}
+  try{
+    const got=await sha256hex(canonicalJson({observationTimes:x.times,values:x.values}));
+    x.seal=got===x.hash?'match':'diff';
+    if(x.seal==='match'&&S.noaa&&x.xl!=null&&S.noaa.xl!=null&&Math.abs(x.xl-S.noaa.xl)>Math.max(1e-9,Math.abs(S.noaa.xl)*0.05)) x.note='NOAA revised this window';
+  }catch(e){x.seal='open'}
+}
 function burst(x){
   const k=vkey(x.verdict),K=VK[k];
   st.flash=Math.min(1.4,st.flash+(k==='PASS'?1.2:.4));st.bloom=k==='PASS'?1:k==='NEEDS_REVISION'?.5:.32;st.bloomC=K.bloom;
   const n=Math.round(K.n*(innerWidth<700?.6:1)*(x.live?1.3:x.replay?.85:1)),pts=[];
   for(let q=0;q<n;q++)pts.push({a:q/n*TAU+(Math.random()-.5)*.25,d:Math.random()*.1,sp:.55+Math.random()*.9,sz:.6+Math.random()*1.1,w:Math.random()<.25});
   waves.push({t:0,pts,k,K});if(waves.length>4)waves.shift();
-  wps.push({ang:Math.random()*TAU,p:0,age:0,k,id:x.id,tdf:x.tdf,v:x.verdict||'?',rp:x.replay?1:0,lv:x.live?1:0,hm:new Date(x.t||Date.now()).toISOString().slice(11,16),sw:(Math.random()-.5)*1.2});
+  wps.push({ang:Math.random()*TAU,p:0,age:0,k,id:x.id,tdf:x.tdf,hash:x.hash||'',seal:x.seal||'open',note:x.note||'',v:x.verdict||'?',rp:x.replay?1:0,lv:x.live?1:0,hm:new Date(x.t||Date.now()).toISOString().slice(11,16),sw:(Math.random()-.5)*1.2});
+  if(x.seal==='pend') verifySeal(x).then(()=>{const w=wps.find(q=>q.id===x.id);if(w){w.seal=x.seal;w.note=x.note||''}});
   if(wps.length>6)wps.shift();
   if(!x.replay)addTick(x);
 }
@@ -321,7 +346,10 @@ function frame(ts){
   for(let j=wps.length-1;j>=0;j--){
     const w=wps[j];w.age+=dt;const wsc=VK[w.k].sc;w.p=Math.min(1.02,(.012+.2*w.age*w.age)*wsc+(wsc<1?.01:0));if(w.p>=1.02||w.age>(wsc<1?7:5.2)){wps.splice(j,1);continue}
     pos(w.ang,w.p,w.sw);const x=px,y=py,s=(6+Math.pow(w.p,1.1)*46)*DPR,fade=(w.age>3.6?Math.max(0,1-(w.age-3.6)/1.4):1)*Math.min(1,w.age*3);
+    w.x=x;w.y=y;
     ctx.globalAlpha=fade;ctx.drawImage(spr[0],x-s*2,y-s*2,s*4,s*4);ctx.globalAlpha=fade*.9;ctx.drawImage(spr[1],x-s,y-s,s*2,s*2);
+    ctx.globalAlpha=fade*(w.seal==='match'?.95:.45);ctx.strokeStyle=w.seal==='match'?'rgba(80,230,200,.95)':w.seal==='diff'?'rgba(220,90,70,.85)':'rgba(255,255,255,.55)';
+    ctx.lineWidth=(w.seal==='match'?2.4:1.15)*DPR;ctx.beginPath();ctx.arc(x,y,s*1.7,0,TAU);ctx.stroke();
     ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=1.2*DPR;ctx.beginPath();ctx.moveTo(x-s*1.4,y);ctx.lineTo(x+s*1.4,y);ctx.moveTo(x,y-s*1.4);ctx.lineTo(x,y+s*1.4);ctx.stroke();
     if(w.p>.1){
       const fs=Math.round((9+w.p*9)*DPR);ctx.font='300 '+fs+'px ui-sans-serif,system-ui,sans-serif';
@@ -390,6 +418,17 @@ function clock(){
   $('lp').textContent=st.lastProof?'last proof '+dur(now-st.lastProof)+' ago':'last proof —';
   $('nc').textContent=st.nextPoll?'next check in '+Math.max(0,Math.ceil((st.nextPoll-now)/1000))+'s':'checking…';
 }
+cv.addEventListener('click',ev=>{
+  const box=cv.getBoundingClientRect();
+  const x=(ev.clientX-box.left)*DPR,y=(ev.clientY-box.top)*DPR;
+  let best=null,bd=1e15;
+  wps.forEach(w=>{if(w.x==null)return;const d=(w.x-x)*(w.x-x)+(w.y-y)*(w.y-y);if(d<bd){bd=d;best=w}});
+  const el=$('seal');
+  if(!best||bd>(56*DPR)*(56*DPR)){el.classList.remove('on');return}
+  const ring=best.seal==='match'?'green ring — pinned snapshot matches':best.seal==='diff'?'hash does not match this snapshot':'hollow ring — no snapshot hash';
+  el.innerHTML='<b>'+best.id+'</b> · '+best.v+'<br>'+ring+(best.note?'<br>'+best.note:'')+(best.hash?'<br><span class="dim">'+best.hash.slice(0,16)+'…</span>':'')+'<br><span class="dim">Base v2 '+BASE_V2.slice(0,10)+'…</span>';
+  el.classList.add('on');
+});
 $('replay').onclick=replayLast;
 $('btn').onclick=()=>$('how').classList.toggle('on');
 setInterval(clock,1000);clock();
