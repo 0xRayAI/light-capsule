@@ -426,7 +426,7 @@ cv.addEventListener('click',ev=>{
   const el=$('seal');
   if(!best||bd>(56*DPR)*(56*DPR)){el.classList.remove('on');return}
   const ring=best.seal==='match'?'green ring — pinned snapshot matches':best.seal==='diff'?'hash does not match this snapshot':'hollow ring — no snapshot hash';
-  el.innerHTML='<b>'+best.id+'</b> · '+best.v+'<br>'+ring+(best.note?'<br>'+best.note:'')+(best.hash?'<br><span class="dim">'+best.hash.slice(0,16)+'…</span>':'')+'<br><span class="dim">Base v2 '+BASE_V2.slice(0,10)+'…</span>';
+  el.innerHTML='<b>'+best.id+'</b> · '+best.v+'<br>'+ring+(best.note?'<br>'+best.note:'')+(best.hash?'<br><span class="dim">'+best.hash.slice(0,16)+'…</span>':'')+'<br><span class="dim">Base v2 '+BASE_V2.slice(0,10)+'…</span><br><span class="dim">NEAR registry.0xrayai.near</span>';
   el.classList.add('on');
 });
 $('replay').onclick=replayLast;
