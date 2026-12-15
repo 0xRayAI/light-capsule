@@ -16,6 +16,7 @@ import {
   takeNew,
   utcDate,
   utcStamp,
+  utcTime,
 } from "@/lib/capsule/feed";
 
 const entry = (over: Record<string, unknown>, proposal = "p", ts = "2026-12-15T12:00:00.000Z") => ({
