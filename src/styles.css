@@ -1,0 +1,276 @@
+/*
+ * Tailwind v4 entry: config lives here, with no tailwind.config.js or PostCSS plugin.
+ * - Keep every @import in this top block, above @theme and the rest of the file. Install an
+ *   npm package before @importing its CSS. Never @import a remote URL (web fonts, CDN CSS): the
+ *   build resolves @import from the filesystem. Load those with a <link> in the head() of
+ *   src/routes/__root.tsx and name the family in a --font-* token in @theme inline below.
+ */
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design system definition.
+ *
+ * The design lives in this file: oklch color tokens on the shadcn variables
+ * (--background, --foreground, --primary, --secondary, --muted, --accent, ...) plus
+ * new tokens as needed, font tokens, and custom styles and animations.
+ *
+ * The @theme inline block maps CSS custom properties to Tailwind utility
+ * classes (e.g. --color-primary -> bg-primary, text-primary).
+ *
+ * The :root and .dark blocks define the actual color values using oklch.
+ * All colors MUST use oklch format.
+ *
+ * To add a new semantic color:
+ * 1. Add the variable to :root (light value) and .dark (dark value)
+ * 2. Register it in @theme inline as --color-<name>: var(--<name>)
+ */
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-xray-long: var(--xray-long);
+  --color-xray-short: var(--xray-short);
+  --color-spectral: var(--spectral);
+  --color-pass: var(--pass);
+  --color-revise: var(--revise);
+  --color-reject: var(--reject);
+  --color-vortex: var(--vortex);
+  --font-display: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Orbital observatory: cool midnight instruments, electric mint, warm solar light. */
+:root,
+.dark {
+  color-scheme: dark;
+  --radius: 0.25rem;
+  --background: oklch(0.16 0.029 258);
+  --foreground: oklch(0.96 0.012 230);
+  --card: oklch(0.2 0.029 258);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.2 0.029 258);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.88 0.15 165);
+  --primary-foreground: oklch(0.18 0.03 165);
+  --secondary: oklch(0.24 0.033 258);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.22 0.029 258);
+  --muted-foreground: oklch(0.7 0.035 245);
+  --accent: oklch(0.28 0.04 258);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.68 0.19 28);
+  --destructive-foreground: oklch(0.98 0.01 88);
+  --border: oklch(0.75 0.06 245 / 20%);
+  --input: oklch(0.75 0.06 245 / 25%);
+  --ring: var(--primary);
+  --chart-1: oklch(0.8 0.155 68);
+  --chart-2: oklch(0.77 0.125 235);
+  --chart-3: oklch(0.73 0.19 338);
+  --chart-4: oklch(0.9 0.1 88);
+  --chart-5: oklch(0.68 0.19 28);
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+
+  /* Light bands (mirrored in src/lib/capsule/engine.ts for the canvas) */
+  --xray-long: oklch(0.8 0.155 68);
+  --xray-short: oklch(0.77 0.125 235);
+  --spectral: oklch(0.73 0.19 338);
+  /* Verdicts */
+  --pass: oklch(0.92 0.09 90);
+  --revise: oklch(0.8 0.15 70);
+  --reject: oklch(0.7 0.19 28);
+  --vortex: oklch(0.88 0.08 215);
+
+  --panel-bg: color-mix(in oklab, var(--card) 94%, transparent);
+  --shadow-panel: 0 1px 0 0 var(--border) inset;
+  --glow-sun: 0 0 24px color-mix(in oklab, var(--primary) 45%, transparent);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+  }
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+@utility panel {
+  background: var(--panel-bg);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-panel);
+}
+
+@utility eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+@utility text-legible {
+  text-shadow:
+    0 0 18px oklch(0 0 0 / 90%),
+    0 0 4px oklch(0 0 0 / 90%);
+}
+
+@utility thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--input) transparent;
+}
+
+@keyframes capsule-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+@utility animate-live {
+  animation: capsule-pulse 1.8s ease-in-out infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/* Scoped instrument layout: quiet geometry, generous space, no decorative animation. */
+.observatory-header { height: 90px; border-bottom: 1px solid var(--border); background: var(--background); padding-inline: 24px; }
+.brand-title { font-size: 25px; font-weight: 500; letter-spacing: -1.1px; line-height: 1; }
+.observatory-header button { border-radius: 4px; min-height: 44px; min-width: 44px; font-size: 12px; box-shadow: none; }
+.observatory-grid { position: absolute; inset: 90px 0 0; pointer-events: none; opacity: .22; background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px); background-size: 80px 80px; mask-image: radial-gradient(ellipse at center, transparent 15%, var(--foreground) 95%); }
+.observatory-intro { top: 130px; left: 300px; right: 350px; text-align: center; text-shadow: 0 0 18px oklch(0 0 0 / 90%), 0 0 4px oklch(0 0 0 / 90%); }
+.observatory-intro h2 { margin-top: 14px; font-size: clamp(26px, 3vw, 44px); line-height: 1.12; font-weight: 400; letter-spacing: -1.6px; }
+.observatory-intro h2 span { color: var(--muted-foreground); }
+.orbital-guide { position: absolute; pointer-events: none; left: 48%; top: 49%; width: min(34vw, 40vh); aspect-ratio: 1; transform: translate(-50%, -50%); color: var(--muted-foreground); }
+.orbit { position: absolute; border: 1px solid var(--border); border-radius: 50%; }
+.orbit-outer { inset: 0; border-style: dashed; opacity: .6; }
+.orbit-middle { inset: 14%; opacity: .6; }
+.orbit-inner { inset: 30%; opacity: .4; }
+.orbit-coordinate { position: absolute; font: 10px var(--font-mono); letter-spacing: .16em; left: 50%; transform: translateX(-50%); background: var(--background); padding: 5px 10px; white-space: nowrap; }
+.orbit-coordinate-top { top: -10px; }
+.orbit-coordinate-bottom { bottom: -10px; }
+.orbit-cross { position: absolute; top: calc(50% - 12px); font: 20px var(--font-mono); background: var(--background); }
+.orbit-cross-left { left: -5px; }
+.orbit-cross-right { right: -5px; }
+.instrument-panel { top: 114px; bottom: 24px; display: none; }
+.solar-panel { left: 24px; width: 260px; }
+.evaluation-panel { right: 24px; width: 310px; }
+.instrument-index { display: flex; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 24px; font: 10px var(--font-mono); letter-spacing: .08em; color: var(--primary); }
+.solar-panel section { gap: 22px; }
+.solar-panel section > div:nth-of-type(1) .font-display { font-size: 68px; letter-spacing: -4px; font-weight: 300; }
+.solar-panel section > .divide-y > div { grid-template-columns: 1fr; gap: 2px; padding-block: 12px; }
+.solar-panel section > .divide-y > div > div:last-child { text-align: left; padding-left: 16px; }
+.solar-panel section > div:last-child > div:first-child { display: block; }
+.solar-panel section > div:last-child > div:first-child > p:last-child { margin-top: 8px; font-size: 24px; }
+.solar-footnote { border-top: 1px solid var(--border); padding-top: 24px; margin-top: 32px; }
+.solar-footnote p { margin: 12px 0 20px; font-size: 19px; line-height: 1.4; font-weight: 300; letter-spacing: -.5px; }
+.evaluation-panel .font-display { font-weight: 300; letter-spacing: -2px; font-size: 42px; }
+.evaluation-panel [aria-label="Filter evaluations"] { gap: 5px; }
+.evaluation-panel [aria-label="Filter evaluations"] button { border-radius: 3px; font-size: 10px; padding-inline: 8px; min-height: 36px; }
+.evaluation-panel ul { gap: 0; }
+.evaluation-panel li { border-bottom: 1px solid var(--border); }
+.evaluation-panel li button { border-radius: 3px; padding-block: 14px; }
+.evaluation-panel li button > div { flex-wrap: wrap; }
+.signal-timeline { display: none; left: 304px; right: 354px; bottom: 24px; background: var(--background); }
+.mobile-dock { display: flex; }
+.observatory .animate-live { animation: none; }
+.observatory [data-state] { animation: none; }
+/* Radix overlays retain focus management but never animate the viewport. */
+[data-state="open"], [data-state="closed"] { animation: none !important; transition: none !important; }
+.calm-note { position: absolute; left: 300px; right: 350px; bottom: 190px; text-align: center; font: 11px var(--font-mono); color: var(--muted-foreground); }
+@media (min-width: 1100px) {
+  .solar-panel { display: block; }
+  .evaluation-panel, .signal-timeline { display: flex; }
+  .mobile-dock { display: none; }
+}
+@media (max-width: 1099px) {
+  .observatory-intro { left: 24px; right: 24px; top: 125px; }
+  .observatory-intro h2 { font-size: 40px; }
+  .orbital-guide { left: 50%; width: min(65vw, 45vh); }
+  .calm-note { left: 20px; right: 20px; bottom: 220px; }
+}
+@media (max-width: 639px) {
+  .observatory-header { height: 84px; padding-inline: 16px; }
+  .brand-title { font-size: 22px; }
+  .observatory-header .eyebrow { font-size: 9px; letter-spacing: .09em; }
+  .observatory-intro { top: 112px; }
+  .observatory-intro .eyebrow { font-size: 9px; }
+  .observatory-intro h2 { font-size: 29px; letter-spacing: -1px; }
+  .orbital-guide { top: 46%; width: min(75vw, 35vh); }
+  .calm-note { bottom: 207px; font-size: 10px; }
+  .mobile-dock { background: var(--card); }
+}
+@media (max-height: 700px) {
+  .observatory-intro { top: 105px; }
+  .observatory-intro h2 { font-size: 24px; }
+  .calm-note { display: none; }
+}

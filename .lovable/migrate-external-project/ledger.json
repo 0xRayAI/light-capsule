@@ -1,0 +1,58 @@
+[
+ {
+  "capability": "code: single-page solar visualization (canvas engine, overlays, counters, replay loop, ?demo mode)",
+  "source": "index.html",
+  "outcome": "migrate and redesign",
+  "status": "verified",
+  "next_action": "none"
+ },
+ {
+  "capability": "external provider: Dynamo MCP GET /history (public, browser-side polling)",
+  "source": "index.html",
+  "outcome": "preserve",
+  "status": "verified",
+  "next_action": "none"
+ },
+ {
+  "capability": "external provider: NOAA SWPC X-ray flux + planetary K-index (public, browser-side polling)",
+  "source": "index.html",
+  "outcome": "preserve",
+  "status": "verified",
+  "next_action": "none"
+ },
+ {
+  "capability": "public endpoints: /health, /robots.txt, /sitemap.xml, /llms.txt, /og.png",
+  "source": "server.js",
+  "outcome": "preserve",
+  "status": "migrated",
+  "next_action": "robots.txt, sitemap.xml and llms.txt kept; /health dropped (hosting needs no health check); og.png replaced by the hosting-provided share preview"
+ },
+ {
+  "capability": "metadata: title, description, Open Graph, Twitter card, JSON-LD (WebApplication + FAQ), favicon",
+  "source": "index.html",
+  "outcome": "preserve",
+  "status": "migrated",
+  "next_action": "none"
+ },
+ {
+  "capability": "schema, records, auth, authorization, storage, schedules, webhooks, secrets",
+  "source": "none detected",
+  "outcome": "absent",
+  "status": "verified",
+  "next_action": "none"
+ },
+ {
+  "capability": "cutover: custom domain capsule.0xray.dev (canonical + share URLs point to it)",
+  "source": "index.html, sitemap.xml",
+  "outcome": "user decision",
+  "status": "pending",
+  "next_action": "user connects capsule.0xray.dev after publishing, or asks to change the canonical address"
+ },
+ {
+  "capability": "verification",
+  "source": "-",
+  "outcome": "-",
+  "status": "verified",
+  "next_action": "none"
+ }
+]

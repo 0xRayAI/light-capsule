@@ -1,0 +1,313 @@
+// Pure parsing + rules for the Dynamo and NOAA feeds. No browser APIs here so it stays testable.
+
+export const DYNAMO_HISTORY_URL = "https://mcp-production-80e2.up.railway.app/history";
+export const NOAA_XRAY_URL = "https://services.swpc.noaa.gov/json/goes/primary/xrays-6-hour.json";
+export const NOAA_KP_URL = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json";
+
+/** A vortex is an evaluation whose vortexAlignment is at or above this. */
+export const VORTEX_THRESHOLD = 0.75;
+/** Seconds sunlight takes to reach Earth (1 AU / c). */
+export const LIGHT_SECONDS = 499;
+
+export type Verdict = "PASS" | "NEEDS_REVISION" | "REJECT" | "UNKNOWN";
+
+export interface SolarValues {
+  xrayLong: number | null;
+  xrayShort: number | null;
+  kp: number | null;
+  spectralIndex: number | null;
+  activity: string | null;
+}
+
+export interface Evaluation {
+  key: string;
+  id: string;
+  proposal: string;
+  time: number;
+  verdict: Verdict;
+  /** A proof is an evaluation whose verdict is PASS. */
+  isProof: boolean;
+  vortexAlignment: number;
+  isVortex: boolean;
+  confidence: number | null;
+  composite: number | null;
+  resonance: number | null;
+  message: string | null;
+  reason: string | null;
+  tdf: string | null;
+  hash: string | null;
+  /** The NOAA reading that was hashed. Absent when the row has no snapshot. */
+  pin: { observationTimes: unknown; values: unknown } | null;
+  observedAt: number | null;
+  emittedAt: number | null;
+  lightSeconds: number;
+  solar: SolarValues;
+  simulated: boolean;
+}
+
+type Rec = Record<string, unknown>;
+const rec = (v: unknown): Rec => (v !== null && typeof v === "object" ? (v as Rec) : {});
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
+const date = (v: unknown): number | null => {
+  const s = str(v);
+  if (!s) return null;
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? t : null;
+};
+
+export function toVerdict(v: unknown): Verdict {
+  const s = String(v ?? "").toUpperCase();
+  return s === "PASS" || s === "NEEDS_REVISION" || s === "REJECT" ? s : "UNKNOWN";
+}
+
+function hashKey(key: string): string {
+  let h = 5381;
+  for (const ch of key) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0;
+  return h.toString(16).padStart(8, "0");
+}
+
+export function normalizeEntry(raw: unknown): Evaluation {
+  const e = rec(raw);
+  const r = rec(e["response"]);
+  const sp = rec(r["solarProvenance"]);
+  const v = rec(sp["values"]);
+  const sc = rec(r["solarContext"]);
+  const proposal = String(e["proposal"] ?? "");
+  const verdict = toVerdict(r["fullBox7DVerdict"] ?? r["hybridVerdict"] ?? r["recommendation"]);
+  const stamp = num(r["evaluatedAtMs"]) ?? str(e["timestamp"]) ?? "";
+  const key = `${stamp}|${proposal.slice(0, 48)}`;
+  const hash = str(sp["snapshotHash"]);
+  const tdfRaw = sc["solarReferenceTdf"];
+  const tdf = tdfRaw == null ? null : String(tdfRaw);
+  const id = hash ? hash.slice(0, 8) : tdf ? `t${tdf.slice(-7)}` : hashKey(key);
+  const va = num(r["vortexAlignment"]) ?? 0;
+  return {
+    key,
+    id,
+    proposal,
+    time: num(r["evaluatedAtMs"]) ?? date(e["timestamp"]) ?? Date.now(),
+    verdict,
+    isProof: verdict === "PASS",
+    vortexAlignment: va,
+    isVortex: va >= VORTEX_THRESHOLD,
+    confidence: num(r["confidence"]),
+    composite: num(r["fullBox7DComposite"]) ?? num(r["hybrid4DComposite"]),
+    resonance: num(r["resonanceScore"]),
+    message: str(r["vortexMessage"]),
+    reason: str(r["hammerReason"]),
+    tdf,
+    hash,
+    pin: sp["observationTimes"] != null && sp["values"] != null
+      ? { observationTimes: sp["observationTimes"], values: sp["values"] }
+      : null,
+    observedAt: date(sp["observationTime"]),
+    emittedAt: date(sp["emissionTime"]),
+    lightSeconds: num(sp["lightTimeSeconds"]) ?? LIGHT_SECONDS,
+    solar: {
+      xrayLong: num(v["xrayLong"]) ?? num(sc["xrayLong"]),
+      xrayShort: num(v["xrayShort"]),
+      kp: num(v["kp"]) ?? num(sc["kpIndex"]),
+      spectralIndex: num(v["spectralIndex"]),
+      activity: str(v["activityLevel"]) ?? str(sc["solarActivityLevel"]),
+    },
+    simulated: false,
+  };
+}
+
+/** Returns evaluations newest first, with duplicate keys removed. */
+export function parseHistory(json: unknown): Evaluation[] {
+  const list = Array.isArray(json) ? json : rec(json)["entries"];
+  if (!Array.isArray(list)) return [];
+  const seen = new Set<string>();
+  const out: Evaluation[] = [];
+  for (const raw of list) {
+    const ev = normalizeEntry(raw);
+    if (seen.has(ev.key)) continue;
+    seen.add(ev.key);
+    out.push(ev);
+  }
+  return out.sort((a, b) => b.time - a.time);
+}
+
+/** Without upstream run IDs, a gap over ten minutes separates evaluation runs. */
+export const RUN_GAP_MS = 10 * 60_000;
+
+/** Latest contiguous run, newest first. Never includes earlier runs. */
+export function mostRecentRun(evals: readonly Evaluation[]): Evaluation[] {
+  const sorted = [...evals].sort((a, b) => b.time - a.time);
+  let end = 1;
+  for (; end < sorted.length; end++) {
+    const newer = sorted[end - 1];
+    const older = sorted[end];
+    if (!newer || !older || newer.time - older.time > RUN_GAP_MS) break;
+  }
+  return sorted.slice(0, end);
+}
+
+/** Evaluations not seen before, oldest first. Adds them to `seen`. */
+export function takeNew(evals: readonly Evaluation[], seen: Set<string>): Evaluation[] {
+  const fresh = evals.filter((e) => !seen.has(e.key));
+  for (const e of fresh) seen.add(e.key);
+  return fresh.sort((a, b) => a.time - b.time);
+}
+
+export interface Summary {
+  total: number;
+  pass: number;
+  revise: number;
+  reject: number;
+  vortex: number;
+  from: number | null;
+  to: number | null;
+}
+
+export function summarize(evals: readonly Evaluation[]): Summary {
+  const s: Summary = { total: 0, pass: 0, revise: 0, reject: 0, vortex: 0, from: null, to: null };
+  for (const e of evals) {
+    s.total++;
+    if (e.verdict === "PASS") s.pass++;
+    else if (e.verdict === "REJECT") s.reject++;
+    else s.revise++;
+    if (e.isVortex) s.vortex++;
+    s.from = s.from === null ? e.time : Math.min(s.from, e.time);
+    s.to = s.to === null ? e.time : Math.max(s.to, e.time);
+  }
+  return s;
+}
+
+/** Add only unseen real evaluations to the loaded baseline, even if the feed drops old rows. */
+export function addNewTotals(base: Summary, fresh: readonly Evaluation[]): Summary {
+  const added = summarize(fresh.filter((e) => !e.simulated));
+  return {
+    total: base.total + added.total,
+    pass: base.pass + added.pass,
+    revise: base.revise + added.revise,
+    reject: base.reject + added.reject,
+    vortex: base.vortex + added.vortex,
+    from: base.from === null ? added.from : added.from === null ? base.from : Math.min(base.from, added.from),
+    to: base.to === null ? added.to : added.to === null ? base.to : Math.max(base.to, added.to),
+  };
+}
+
+/** Presentation-only count-up; never overshoots or changes the real target. */
+export function countUpTotals(start: Summary, target: Summary, fraction: number): Summary {
+  const t = Math.max(0, Math.min(1, fraction));
+  const count = (a: number, b: number) => Math.round(a + (b - a) * t);
+  return { ...target, total: count(start.total, target.total), pass: count(start.pass, target.pass),
+    revise: count(start.revise, target.revise), reject: count(start.reject, target.reject),
+    vortex: count(start.vortex, target.vortex) };
+}
+
+/**
+ * Running tally for a replay that has shown `shown` evaluations, oldest first.
+ * `evals` is newest first, as `parseHistory` returns it.
+ */
+export function replayProgress(evals: readonly Evaluation[], shown: number): Summary {
+  const count = Math.max(0, Math.min(shown, evals.length));
+  return summarize(evals.slice(evals.length - count));
+}
+
+/**
+ * Latest planetary Kp. NOAA has served this file both as rows
+ * (`[["time_tag","Kp",...],["2026-...","2.33",...]]`) and as objects (`[{time_tag, Kp}]`).
+ */
+export function parseKp(json: unknown): number | null {
+  if (!Array.isArray(json)) return null;
+  for (let i = json.length - 1; i >= 0; i--) {
+    const row: unknown = json[i];
+    let raw: unknown;
+    if (Array.isArray(row)) raw = row[1];
+    else {
+      const o = rec(row);
+      raw = o["Kp"] ?? o["kp"] ?? o["kp_index"] ?? o["estimated_kp"];
+    }
+    const n = typeof raw === "number" ? raw : typeof raw === "string" ? parseFloat(raw) : NaN;
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+export interface FluxPoint {
+  t: number;
+  flux: number;
+}
+
+export interface XrayReading {
+  long: number | null;
+  short: number | null;
+  observedAt: number | null;
+  series: FluxPoint[];
+}
+
+export function parseXray(json: unknown, maxPoints = 180): XrayReading {
+  const out: XrayReading = { long: null, short: null, observedAt: null, series: [] };
+  if (!Array.isArray(json)) return out;
+  const longs: FluxPoint[] = [];
+  for (const raw of json) {
+    const q = rec(raw);
+    const flux = num(q["flux"]);
+    const tag = str(q["time_tag"]);
+    if (flux === null || !(flux > 0) || !tag) continue;
+    const t = Date.parse(/Z$/.test(tag) ? tag : `${tag}Z`);
+    if (!Number.isFinite(t)) continue;
+    if (q["energy"] === "0.1-0.8nm") {
+      longs.push({ t, flux });
+      out.long = flux;
+      out.observedAt = t;
+    } else if (q["energy"] === "0.05-0.4nm") {
+      out.short = flux;
+    }
+  }
+  const step = Math.max(1, Math.ceil(longs.length / maxPoints));
+  out.series = longs.filter((_, i) => i % step === 0 || i === longs.length - 1);
+  return out;
+}
+
+/** GOES flare class of a 0.1–0.8 nm flux in W/m², e.g. 4.1e-7 → "B4.1". */
+export function flareClass(flux: number | null): string {
+  if (flux === null || !(flux > 0)) return "—";
+  const classes: ReadonlyArray<readonly [string, number]> = [
+    ["X", 1e-4],
+    ["M", 1e-5],
+    ["C", 1e-6],
+    ["B", 1e-7],
+    ["A", 1e-8],
+  ];
+  for (const [letter, base] of classes) {
+    if (flux >= base) return `${letter}${(flux / base).toFixed(1)}`;
+  }
+  return `A${(flux / 1e-8).toFixed(1)}`;
+}
+
+export function activityFromFlux(flux: number): string {
+  if (flux >= 1e-4) return "extreme";
+  if (flux >= 1e-5) return "high";
+  if (flux >= 1e-6) return "active";
+  if (flux >= 1e-7) return "unsettled";
+  return "quiet";
+}
+
+export function formatDuration(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h) return `${h}h ${m}m`;
+  if (m) return `${m}m ${s % 60}s`;
+  return `${s}s`;
+}
+
+export const utcTime = (ms: number, seconds = true): string =>
+  new Date(ms).toISOString().slice(11, seconds ? 19 : 16);
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+
+/** UTC calendar date, "15 Dec" or "15 Dec 2026". */
+export const utcDate = (ms: number, year = false): string => {
+  const d = new Date(ms);
+  const base = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()] ?? ""}`;
+  return year ? `${base} ${d.getUTCFullYear()}` : base;
+};
+
+/** Date and time together, "15 Dec 14:43:40": every time on screen carries its date. */
+export const utcStamp = (ms: number, seconds = true): string => `${utcDate(ms)} ${utcTime(ms, seconds)}`;

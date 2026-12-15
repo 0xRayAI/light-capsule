@@ -1,30 +1,30 @@
 # Dynamo Light Capsule
 
-A single-page, real-time visualization of Dynamo's solar proofs. Particles of sunlight stream from the Sun toward the viewer; each Dynamo evaluation explodes out of the Sun as a packet of light (gold for PASS, amber for NEEDS_REVISION, red for REJECT), and vortex-aligned evaluations get a spiral burst. Between live evaluations the page replays the last ten real ones, marked "↻ replay" and not counted.
+A live view of the Sun. A live stream, as in the original site: sunlight streams from the Sun toward the viewer as particles driven by NOAA GOES X-ray readings, and every Dynamo evaluation erupts from the Sun, coloured by its verdict (gold PASS, amber NEEDS_REVISION, red REJECT) with a labelled waypoint. Evaluations with `vortexAlignment >= 0.75` also fly out as a spinning vortex comet. Until a new evaluation arrives, only the most recent run replays one evaluation every three seconds (a gap over ten minutes separates runs); the full history stays visible. The original screen-wide flash is left out; "Still view" and reduced motion stop all movement.
 
-**Live:** https://light-capsule-production.up.railway.app (add `?demo` to simulate events)
+Rebuilt from https://github.com/0xRayAI/light-capsule (MIT, by @Blaze0x1) as a TanStack Start app.
 
-No frameworks, no build step: one `index.html`, a tiny Node static server, and public read-only feeds called directly from the browser.
+## Data
 
-## Data sources
+- **Dynamo** `GET https://mcp-production-80e2.up.railway.app/history` — checked every 15 s while the tab is visible.
+- **NOAA SWPC** — GOES X-ray flux (6 hours) and planetary Kp, checked every 60 s.
 
-- **Dynamo MCP** `https://mcp-production-80e2.up.railway.app`: `GET /history` (newest evaluations, ~100 entries), polled every few seconds. Each entry carries the verdict (`fullBox7DVerdict`, falling back to `hybridVerdict` / `recommendation`), `vortexAlignment` (0..1) and `solarProvenance` (observation/emission time, 499 s light time, X-ray, kp, spectral index).
-- **NOAA SWPC**: GOES primary X-rays (0.1–0.8 nm and 0.05–0.4 nm) and the planetary K-index, polled every 60 s for live Sun readings.
+Both are public, read-only and called directly from the browser.
 
-All reads are public, GET-only and CORS-open. No proxy, no secrets, no writes. Details in [FEED.md](FEED.md).
+## Rules
 
-## Proof and vortex rules
+- A **proof** is an evaluation whose verdict is PASS.
+- A **vortex** is an evaluation with `vortexAlignment >= 0.75`.
+- A **green ring** means the stored NOAA snapshot hashes to `snapshotHash`. A row with no hash stays a hollow ring. A later NOAA change of that window is a note on the burst.
+- New chain seals are the Base registry `0x1758b2DBf3D050B76FF2B115082bfAdBCA6662d4` and `registry.0xrayai.near`.
+- Totals start with the loaded history and increase only for unseen real evaluations, retaining the baseline when upstream drops old rows. A shared count-up animates to those totals on opening and new data, never on replay; Still view and reduced motion show totals immediately. `?demo` bursts are never counted as real.
 
-- The history has no `sealed` flag or id. A **proof** is a new evaluation (deduped by `evaluatedAtMs|timestamp` + proposal prefix) whose verdict is **PASS**.
-- A **vortex** is a new evaluation with `vortexAlignment >= 0.75`.
-- Counts start from the current history window and grow live.
+Add `?demo` to the address to simulate evaluations.
 
-## Run
+## Develop
 
 ```sh
-node server.js        # serves on PORT (default 3000)
+bun install
+bun run dev
+bunx vitest run
 ```
-
-## License
-
-MIT. Built by @Blaze0x1.
