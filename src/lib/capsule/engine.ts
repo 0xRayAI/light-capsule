@@ -450,7 +450,10 @@ export class CapsuleEngine {
       const dirY = (toSunY / toSun) * lean;
       const coneR = (depth: number) => rv * (0.05 + 0.95 * Math.pow(1 - depth, 1.9));
       const rejected = v.verdict === "REJECT";
-      const show = fade * grow * (rejected ? 0.38 : 1);
+      // An approved vortex is drawn after the verdict burst so the proof shockwave
+      // does not cover it. Rejected funnels stay here, dim and red.
+      if (!rejected) return true;
+      const show = fade * grow * 0.38;
 
       // The dark throat, so the centre reads as depth rather than glow.
       const tx = vx + dirX;
@@ -468,7 +471,7 @@ export class CapsuleEngine {
       ctx.globalCompositeOperation = "lighter";
 
       // Cone walls: rings that tighten, dim and turn faster the deeper they sit.
-      ctx.strokeStyle = rejected ? "#d9463a" : "rgba(150,225,255,.9)";
+      ctx.strokeStyle = "#d9463a";
       for (let k = 0; k < 8; k++) {
         const depth = k / 8;
         const turn = v.rot * (0.5 + depth * 1.6) + k * 0.9;
@@ -488,7 +491,7 @@ export class CapsuleEngine {
           const sz = (1.1 + (1 - depth) * 7.4) * dpr * (0.6 + v.p);
           ctx.globalAlpha = Math.max(0, show * (0.95 - depth * 0.8));
           ctx.drawImage(
-            rejected ? this.verdictSprites.REJECT : ((a + q) % 2 ? this.sprites[1] : this.sprites[2]),
+            this.verdictSprites.REJECT,
             vx + dirX * depth + Math.cos(th) * rr - sz,
             vy + dirY * depth + Math.sin(th) * rr - sz,
             sz * 2,
@@ -503,7 +506,7 @@ export class CapsuleEngine {
         const tw = ctx.measureText(text).width;
         const lx = clamp(vx - tw / 2, 8, W - tw - 8);
         const ly = clamp(vy + rv * 1.05 + fs * 1.4, fs * 2, H - fs * 2);
-        this.label([text], lx, ly, fs, rejected ? "#ff9a8a" : "#bfe9ff", fade);
+        this.label([text], lx, ly, fs, "#ff9a8a", fade);
       }
       return true;
     });
@@ -562,6 +565,54 @@ export class CapsuleEngine {
       }
       return true;
     });
+
+    // Approved vortexes, from the original capsule: a bright spiral on top of the proof burst.
+    for (const v of this.vortexBursts) {
+      if (v.verdict === "REJECT") continue;
+      this.pos(v.ang, v.p, v.swirl);
+      const vx = this.px;
+      const vy = this.py;
+      const rv = (10 + minDim * 0.32 * Math.pow(v.p, 1.25)) * 0.6;
+      const fade = (v.p < 0.1 ? v.p / 0.1 : 1) * (v.p > 0.8 ? (0.98 - v.p) / 0.18 : 1);
+      const grow = Math.min(1, v.p * 4);
+      ctx.globalCompositeOperation = "lighter";
+      for (let a = 0; a < 4; a++) {
+        for (let q = 1; q <= 22; q++) {
+          const depth = q / 22;
+          const th = (a * TAU) / 4 + v.rot + depth * 3.4;
+          const rr = rv * depth;
+          const sz = (2.2 + depth * 7) * dpr * (0.6 + v.p);
+          ctx.globalAlpha = Math.max(0, fade * (1 - depth * 0.45) * 0.95 * grow);
+          ctx.drawImage(
+            (a + q) % 2 ? this.sprites[1] : this.sprites[2],
+            vx + Math.cos(th) * rr - sz,
+            vy + Math.sin(th) * rr - sz,
+            sz * 2,
+            sz * 2,
+          );
+        }
+      }
+      const core = rv * 0.35;
+      ctx.globalAlpha = fade * 0.9 * grow;
+      ctx.drawImage(this.verdictSprites.PASS, vx - core, vy - core, core * 2, core * 2);
+      ctx.globalAlpha = fade * 0.8;
+      ctx.strokeStyle = "rgba(150,225,255,.9)";
+      ctx.lineWidth = 1.2 * dpr;
+      ctx.beginPath();
+      ctx.arc(vx, vy, rv * 1.05, -v.rot, TAU - v.rot - 0.9);
+      ctx.stroke();
+      if (v.p > 0.1) {
+        const fs = Math.round((9 + v.p * 8) * dpr);
+        const text = `✦ vortex ${v.alignment.toFixed(3)} · ${VERDICT_TEXT[v.verdict]}`;
+        ctx.font = `400 ${fs}px ${LABEL_FONT}`;
+        const tw = ctx.measureText(text).width;
+        let lx = vx - rv * 1.1 - 6 * dpr - tw;
+        if (lx < 8) lx = vx + rv * 1.1 + 6 * dpr;
+        lx = clamp(lx, 8, W - tw - 8);
+        const ly = clamp(vy + rv * 0.4, fs * 2, H - fs * 3);
+        this.label([text], lx, ly, fs, "#bfe9ff", fade);
+      }
+    }
 
     // Waypoints: one labelled marker per evaluation, readable once clear of the Sun's glare.
     ctx.textBaseline = "middle";
