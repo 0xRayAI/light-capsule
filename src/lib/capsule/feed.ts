@@ -201,6 +201,19 @@ export function addNewTotals(base: Summary, fresh: readonly Evaluation[]): Summa
   };
 }
 
+/** The loaded mark plus what this replay has shown since that data set arrived. */
+export function withReplay(mark: Summary, replay: Summary): Summary {
+  return {
+    total: mark.total + replay.total,
+    pass: mark.pass + replay.pass,
+    revise: mark.revise + replay.revise,
+    reject: mark.reject + replay.reject,
+    vortex: mark.vortex + replay.vortex,
+    from: mark.from === null ? replay.from : replay.from === null ? mark.from : Math.min(mark.from, replay.from),
+    to: mark.to === null ? replay.to : replay.to === null ? mark.to : Math.max(mark.to, replay.to),
+  };
+}
+
 /** Presentation-only count-up; never overshoots or changes the real target. */
 export function countUpTotals(start: Summary, target: Summary, fraction: number): Summary {
   const t = Math.max(0, Math.min(1, fraction));

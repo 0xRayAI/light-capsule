@@ -7,11 +7,12 @@ import {
   normalizeEntry,
   mostRecentRun,
   replaySinceLast,
+  summarize,
+  withReplay,
   RUN_GAP_MS,
   parseHistory,
   parseKp,
   replayProgress,
-  summarize,
   takeNew,
   utcDate,
   utcStamp,
@@ -98,6 +99,15 @@ describe("latest run", () => {
     expect(replay).toHaveLength(10);
     expect(replay[0]?.proposal).toBe("proposal-2");
     expect(replay[9]?.proposal).toBe("proposal-11");
+  });
+
+  it("opens on the loaded mark and adds the replay on top", () => {
+    const history = [at(45), at(43, "REJECT"), at(40)];
+    const mark = summarize(history);
+    const shown = withReplay(mark, summarize([at(45)]));
+    expect(mark.total).toBe(3);
+    expect(shown.total).toBe(4);
+    expect(shown.pass).toBe(mark.pass + 1);
   });
 
   it("switches to a new isolated run when new data arrives", () => {

@@ -13,6 +13,7 @@ import {
   VORTEX_THRESHOLD,
   activityFromFlux,
   addNewTotals,
+  withReplay,
   flareClass,
   formatDuration,
   replaySinceLast,
@@ -110,9 +111,13 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const evaluations = useMemo(() => (demo ? demoEvals : (history.data ?? [])), [demo, demoEvals, history.data]);
   const replayRun = useMemo(() => replaySinceLast(evaluations), [evaluations]);
   const replayId = replayRun.map((e) => e.key).join("\n");
-  const [realTotals, setRealTotals] = useState(() => summarize([]));
+  const [mark, setMark] = useState(() => summarize([]));
+  const [replayExtra, setReplayExtra] = useState(() => summarize([]));
   const demoSummary = useMemo(() => summarize(demoEvals), [demoEvals]);
-  const summary = demo ? demoSummary : realTotals;
+  const summary = useMemo(
+    () => (demo ? demoSummary : withReplay(mark, replayExtra)),
+    [demo, demoSummary, mark, replayExtra],
+  );
   const displayedTotals = useCountUpTotals(summary, paused);
   const latest = evaluations[0];
   const lastProof = useMemo(() => evaluations.find((e) => e.isProof), [evaluations]);
@@ -215,6 +220,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
       seal: sealsRef.current[e.key]?.seal ?? "open",
     });
     setActive({ key: e.key, mode, index, total });
+    if (mode === "replay") setReplayExtra((base) => addNewTotals(base, [e]));
   }, []);
 
   const seen = useRef(new Set<string>());
@@ -227,12 +233,14 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
     if (!primed.current) {
       primed.current = true;
       for (const e of data) seen.current.add(e.key);
-      setRealTotals(summarize(data));
+      setMark(summarize(data));
+      setReplayExtra(summarize([]));
       return;
     }
     const fresh = takeNew(data, seen.current);
     if (!fresh.length) return;
-    setRealTotals((base) => addNewTotals(base, fresh));
+    setMark(summarize(data));
+    setReplayExtra(summarize([]));
     setSessionNew((n) => n + fresh.length);
     liveQueue.current = fresh;
     liveShown.current = [];
