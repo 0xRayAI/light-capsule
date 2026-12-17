@@ -11,15 +11,13 @@ import { revisedNote, sealSnapshot, type Seal } from "@/lib/capsule/seal";
 import {
   LIGHT_SECONDS,
   VORTEX_THRESHOLD,
+  accumulateTotals,
   activityFromFlux,
-  addNewTotals,
-  withReplay,
   flareClass,
   formatDuration,
   replaySinceLast,
   replayProgress,
   summarize,
-  takeNew,
   utcDate,
   utcStamp,
   utcTime,
@@ -111,12 +109,12 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const evaluations = useMemo(() => (demo ? demoEvals : (history.data ?? [])), [demo, demoEvals, history.data]);
   const replayRun = useMemo(() => replaySinceLast(evaluations), [evaluations]);
   const replayId = replayRun.map((e) => e.key).join("\n");
-  const [mark, setMark] = useState(() => summarize([]));
-  const [replayExtra, setReplayExtra] = useState(() => summarize([]));
+  const [realTotals, setRealTotals] = useState(() => summarize([]));
+  const totalsRef = useRef(realTotals);
   const demoSummary = useMemo(() => summarize(demoEvals), [demoEvals]);
   const summary = useMemo(
-    () => (demo ? demoSummary : withReplay(mark, replayExtra)),
-    [demo, demoSummary, mark, replayExtra],
+    () => (demo ? demoSummary : realTotals),
+    [demo, demoSummary, realTotals],
   );
   const displayedTotals = useCountUpTotals(summary, paused);
   const latest = evaluations[0];
@@ -220,7 +218,6 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
       seal: sealsRef.current[e.key]?.seal ?? "open",
     });
     setActive({ key: e.key, mode, index, total });
-    if (mode === "replay") setReplayExtra((base) => addNewTotals(base, [e]));
   }, []);
 
   const seen = useRef(new Set<string>());
@@ -230,19 +227,13 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   useEffect(() => {
     const data = history.data;
     if (!data) return;
-    if (!primed.current) {
-      primed.current = true;
-      for (const e of data) seen.current.add(e.key);
-      setMark(summarize(data));
-      setReplayExtra(summarize([]));
-      return;
-    }
-    const fresh = takeNew(data, seen.current);
-    if (!fresh.length) return;
-    setMark(summarize(data));
-    setReplayExtra(summarize([]));
-    setSessionNew((n) => n + fresh.length);
-    liveQueue.current = fresh;
+    const step = accumulateTotals(primed.current ? totalsRef.current : null, data, seen.current);
+    primed.current = true;
+    totalsRef.current = step.totals;
+    setRealTotals(step.totals);
+    if (!step.fresh.length) return;
+    setSessionNew((n) => n + step.fresh.length);
+    liveQueue.current = step.fresh;
     liveShown.current = [];
   }, [history.data]);
 

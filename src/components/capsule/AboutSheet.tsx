@@ -98,9 +98,9 @@ export function AboutSheet({ open, onOpenChange }: { open: boolean; onOpenChange
               </div>
             </dl>
             <p className="mt-3 text-muted-foreground">
-              The numbers open on the loaded set. Each evaluation shown in the replay adds one, until the next
-              set arrives and becomes the new mark. Still view and reduced motion show the totals without the
-              count-up animation.
+              On opening, the numbers count up to the loaded totals once. After that, only new evaluations
+              increase them; replaying a run or selecting a burst never counts it again. Still view and reduced
+              motion show the totals without the count-up animation.
             </p>
           </section>
 

@@ -102,7 +102,7 @@ export function EvaluationsPanel({
               {sessionNew} new since you arrived.{" "}
             </span>
           ) : null}
-          The numbers open on the loaded set, then add one for each evaluation in this replay until the next set arrives.
+          Loaded history plus new evaluations. Replays never change these totals.
         </p>
         {onAir ? (
           <div className="mt-3 rounded-md border border-primary/40 bg-accent/50 px-3 py-2.5" data-testid="on-air">
