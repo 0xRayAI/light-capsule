@@ -1,6 +1,10 @@
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import {
+  accumulateTotals,
   flareClass,
   addNewTotals,
   countUpTotals,
@@ -8,10 +12,11 @@ import {
   mostRecentRun,
   replaySinceLast,
   summarize,
-  withReplay,
   RUN_GAP_MS,
   parseHistory,
+  parseInstant,
   parseKp,
+  parseXray,
   replayProgress,
   takeNew,
   utcDate,
@@ -102,13 +107,40 @@ describe("latest run", () => {
     expect(replay[9]?.proposal).toBe("proposal-11");
   });
 
-  it("opens on the loaded mark and adds the replay on top", () => {
-    const history = [at(45), at(43, "REJECT"), at(40)];
-    const mark = summarize(history);
-    const shown = withReplay(mark, summarize([at(45)]));
-    expect(mark.total).toBe(3);
-    expect(shown.total).toBe(4);
-    expect(shown.pass).toBe(mark.pass + 1);
+  it("keeps the loaded total through a replay loop and when old rows leave the feed", () => {
+    const history = [at(45), at(43, "REJECT"), at(40), at(20)];
+    const seen = new Set<string>();
+    const loaded = accumulateTotals(null, history, seen);
+    expect(loaded.totals).toMatchObject({ total: 4, pass: 3, reject: 1 });
+    expect(loaded.fresh).toEqual([]);
+
+    // The same rows shown again, including a second pass of the newest one.
+    const replayRows = [...history, history[0]!];
+    let totals = loaded.totals;
+    for (const row of replayRows) {
+      const step = accumulateTotals(totals, [row], seen);
+      totals = step.totals;
+      expect(step.fresh).toEqual([]);
+    }
+    expect(totals).toEqual(loaded.totals);
+
+    // 9e1af65 added every shown row on top of the loaded mark, so a loop of these
+    // five displays climbed 4 → 9 and the on-screen total never settled.
+    let climbed = loaded.totals;
+    for (const row of replayRows) climbed = addNewTotals(climbed, [row]);
+    expect(climbed.total).toBe(loaded.totals.total + replayRows.length);
+    expect(totals.total).toBe(loaded.totals.total);
+
+    const fresh = at(59);
+    const poll = [fresh, history[0]!, history[1]!];
+    const next = accumulateTotals(totals, poll, seen);
+    expect(next.fresh.map((e) => e.proposal)).toEqual(["proposal-59"]);
+    expect(next.totals).toMatchObject({ total: 5, pass: 4, reject: 1 });
+    // Replacing the baseline with summarize(poll) would drop the two evicted rows.
+    expect(summarize(poll).total).toBe(3);
+    expect(accumulateTotals(next.totals, poll, seen)).toEqual({ totals: next.totals, fresh: [] });
+    expect(replayProgress(history, 2).total).toBe(2);
+    expect(next.totals.total).toBe(5);
   });
 
   it("switches to a new isolated run when new data arrives", () => {
@@ -142,17 +174,66 @@ describe("NOAA readings", () => {
     expect(flareClass(1.2e-4)).toBe("X1.2");
   });
 
-  it("shows the browser's local date with every time", () => {
+  it("shows the viewer's wall time, including when that crosses the UTC date", () => {
     const lateEvening = Date.UTC(2026, 11, 14, 23, 59, 30);
-    const d = new Date(lateEvening);
-    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const pad = (n: number) => String(n).padStart(2, "0");
-    expect(utcTime(lateEvening)).toBe(`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`);
-    expect(utcDate(lateEvening, true)).toBe(`${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`);
-    expect(utcStamp(lateEvening)).toBe(`${utcDate(lateEvening)} ${utcTime(lateEvening)}`);
+    const afterMidnightUtc = Date.UTC(2026, 11, 15, 3, 30, 0);
+    // A UTC formatter (toISOString / getUTC*) returns 23:59:30 and 15 Dec for these.
+    expect(utcTime(lateEvening, true, "America/Chicago")).toBe("17:59:30");
+    expect(utcTime(lateEvening, false, "America/Chicago")).toBe("17:59");
+    expect(utcDate(lateEvening, true, "America/Chicago")).toBe("14 Dec 2026");
+    expect(utcStamp(lateEvening, true, "America/Chicago")).toBe("14 Dec 17:59:30");
+    expect(utcStamp(afterMidnightUtc, false, "America/Chicago")).toBe("14 Dec 21:30");
+    expect(utcStamp(lateEvening, true, "UTC")).toBe("14 Dec 23:59:30");
+    expect(utcStamp(lateEvening, true, "Pacific/Auckland")).toBe("15 Dec 12:59:30");
+    expect(utcTime(Date.UTC(2026, 11, 15, 0, 0, 0), true, "UTC")).toBe("00:00:00");
+  });
+
+  it("uses the runtime zone when the caller does not name one", () => {
+    const feed = path.resolve(process.cwd(), "src/lib/capsule/feed.ts");
+    const script = `
+      import { utcTime, utcDate, utcStamp, normalizeEntry } from ${JSON.stringify(feed)};
+      const absolute = Date.UTC(2026, 11, 14, 23, 59, 30);
+      const zoneless = normalizeEntry({
+        proposal: "p",
+        timestamp: "2026-12-14T23:59:30",
+        response: { fullBox7DVerdict: "PASS" },
+      });
+      console.log([
+        utcTime(absolute),
+        utcDate(absolute, true),
+        utcStamp(absolute),
+        String(zoneless.time),
+        utcTime(zoneless.time),
+      ].join("|"));
+    `;
+    const run = (tz: string) => {
+      const result = spawnSync(
+        process.execPath,
+        ["--experimental-strip-types", "--input-type=module", "-e", script],
+        { env: { ...process.env, TZ: tz }, encoding: "utf8" },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      return result.stdout.trim();
+    };
+    const epoch = String(Date.UTC(2026, 11, 14, 23, 59, 30));
+    expect(run("America/Chicago")).toBe(`17:59:30|14 Dec 2026|14 Dec 17:59:30|${epoch}|17:59:30`);
+    expect(run("UTC")).toBe(`23:59:30|14 Dec 2026|14 Dec 23:59:30|${epoch}|23:59:30`);
+    expect(run("Pacific/Auckland")).toBe(`12:59:30|15 Dec 2026|15 Dec 12:59:30|${epoch}|12:59:30`);
   });
 });
 
+
+describe("feed instants", () => {
+  it("reads a zoneless clock as UTC, and keeps offsets that are already present", () => {
+    const utc = Date.UTC(2026, 11, 14, 23, 59, 30);
+    expect(parseInstant("2026-12-14T23:59:30")).toBe(utc);
+    expect(parseInstant("2026-12-14T23:59:30Z")).toBe(utc);
+    expect(parseInstant("2026-12-14T23:59:30.000Z")).toBe(utc);
+    expect(parseInstant("2026-12-15 09:00:00.000")).toBe(Date.UTC(2026, 11, 15, 9, 0, 0));
+    expect(parseInstant("2026-12-14T17:59:30-06:00")).toBe(utc);
+    expect(parseXray([{ energy: "0.1-0.8nm", flux: 1.4e-7, time_tag: "2026-12-14T23:59:30" }]).observedAt).toBe(utc);
+  });
+});
 
 describe("real-data-only counters", () => {
   const loaded = parseHistory([

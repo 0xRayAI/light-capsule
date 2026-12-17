@@ -49,12 +49,24 @@ type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v !== null && typeof v === "object" ? (v as Rec) : {});
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
-const date = (v: unknown): number | null => {
-  const s = str(v);
-  if (!s) return null;
-  const t = Date.parse(s);
+const ZONE_SUFFIX = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+
+/**
+ * Parse a feed timestamp into an absolute instant.
+ * A clock with no zone is UTC. `Date.parse` would otherwise treat it as local,
+ * and the on-screen clock would show the UTC digits instead of the viewer's time.
+ */
+export function parseInstant(v: unknown): number | null {
+  const raw = str(v)?.trim();
+  if (!raw) return null;
+  let iso = raw;
+  if (!ZONE_SUFFIX.test(iso) && /\d{1,2}:\d{2}/.test(iso)) {
+    iso = iso.includes("T") ? iso : iso.replace(" ", "T");
+    iso += "Z";
+  }
+  const t = Date.parse(iso);
   return Number.isFinite(t) ? t : null;
-};
+}
 
 export function toVerdict(v: unknown): Verdict {
   const s = String(v ?? "").toUpperCase();
@@ -86,7 +98,7 @@ export function normalizeEntry(raw: unknown): Evaluation {
     key,
     id,
     proposal,
-    time: num(r["evaluatedAtMs"]) ?? date(e["timestamp"]) ?? Date.now(),
+    time: num(r["evaluatedAtMs"]) ?? parseInstant(e["timestamp"]) ?? Date.now(),
     verdict,
     isProof: verdict === "PASS",
     vortexAlignment: va,
@@ -101,8 +113,8 @@ export function normalizeEntry(raw: unknown): Evaluation {
     pin: sp["observationTimes"] != null && sp["values"] != null
       ? { observationTimes: sp["observationTimes"], values: sp["values"] }
       : null,
-    observedAt: date(sp["observationTime"]),
-    emittedAt: date(sp["emissionTime"]),
+    observedAt: parseInstant(sp["observationTime"]),
+    emittedAt: parseInstant(sp["emissionTime"]),
     lightSeconds: num(sp["lightTimeSeconds"]) ?? LIGHT_SECONDS,
     solar: {
       xrayLong: num(v["xrayLong"]) ?? num(sc["xrayLong"]),
@@ -201,17 +213,24 @@ export function addNewTotals(base: Summary, fresh: readonly Evaluation[]): Summa
   };
 }
 
-/** The loaded mark plus what this replay has shown since that data set arrived. */
-export function withReplay(mark: Summary, replay: Summary): Summary {
-  return {
-    total: mark.total + replay.total,
-    pass: mark.pass + replay.pass,
-    revise: mark.revise + replay.revise,
-    reject: mark.reject + replay.reject,
-    vortex: mark.vortex + replay.vortex,
-    from: mark.from === null ? replay.from : replay.from === null ? mark.from : Math.min(mark.from, replay.from),
-    to: mark.to === null ? replay.to : replay.to === null ? mark.to : Math.max(mark.to, replay.to),
-  };
+/**
+ * Real counters across feed snapshots.
+ * `previous === null` is the loaded baseline: those rows are marked seen and are not "new".
+ * Later snapshots add only unseen real rows. Replaying rows already in `seen`, or a poll that
+ * drops old rows, does not change the baseline.
+ */
+export function accumulateTotals(
+  previous: Summary | null,
+  data: readonly Evaluation[],
+  seen: Set<string>,
+): { totals: Summary; fresh: Evaluation[] } {
+  if (previous === null) {
+    for (const e of data) seen.add(e.key);
+    return { totals: summarize(data), fresh: [] };
+  }
+  const fresh = takeNew(data, seen);
+  if (!fresh.length) return { totals: previous, fresh };
+  return { totals: addNewTotals(previous, fresh), fresh };
 }
 
 /** Presentation-only count-up; never overshoots or changes the real target. */
@@ -273,8 +292,8 @@ export function parseXray(json: unknown, maxPoints = 180): XrayReading {
     const flux = num(q["flux"]);
     const tag = str(q["time_tag"]);
     if (flux === null || !(flux > 0) || !tag) continue;
-    const t = Date.parse(/Z$/.test(tag) ? tag : `${tag}Z`);
-    if (!Number.isFinite(t)) continue;
+    const t = parseInstant(tag);
+    if (t === null) continue;
     if (q["energy"] === "0.1-0.8nm") {
       longs.push({ t, flux });
       out.long = flux;
@@ -321,23 +340,58 @@ export function formatDuration(ms: number): string {
   return `${s}s`;
 }
 
-const pad2 = (n: number): string => String(n).padStart(2, "0");
+const pad2 = (n: string): string => n.padStart(2, "0");
 
-/** Clock time in the browser's local zone, "14:43" or "14:43:40". */
-export const utcTime = (ms: number, seconds = true): string => {
-  const d = new Date(ms);
-  const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  return seconds ? `${hm}:${pad2(d.getSeconds())}` : hm;
+interface ClockParts {
+  hour: string;
+  minute: string;
+  second: string;
+  day: string;
+  month: string;
+  year: string;
+}
+
+/** Wall-clock parts. Omit `timeZone` to use the runtime zone — the browser's local zone. */
+function clockParts(ms: number, timeZone?: string): ClockParts {
+  const options: Intl.DateTimeFormatOptions = {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hourCycle: "h23",
+  };
+  if (timeZone !== undefined) options.timeZone = timeZone;
+  const part: Record<string, string> = {};
+  for (const p of new Intl.DateTimeFormat("en-US", options).formatToParts(new Date(ms))) {
+    if (p.type !== "literal") part[p.type] = p.value;
+  }
+  const hour = part["hour"] === "24" ? "00" : (part["hour"] ?? "");
+  return {
+    hour: pad2(hour),
+    minute: pad2(part["minute"] ?? ""),
+    second: pad2(part["second"] ?? ""),
+    day: part["day"] ?? "",
+    month: part["month"] ?? "",
+    year: part["year"] ?? "",
+  };
+}
+
+/** Clock time in the viewer's zone, "14:43" or "14:43:40". */
+export const utcTime = (ms: number, seconds = true, timeZone?: string): string => {
+  const p = clockParts(ms, timeZone);
+  const hm = `${p.hour}:${p.minute}`;
+  return seconds ? `${hm}:${p.second}` : hm;
 };
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
-
-/** Local calendar date, "15 Dec" or "15 Dec 2026". */
-export const utcDate = (ms: number, year = false): string => {
-  const d = new Date(ms);
-  const base = `${d.getDate()} ${MONTHS[d.getMonth()] ?? ""}`;
-  return year ? `${base} ${d.getFullYear()}` : base;
+/** Calendar date in the viewer's zone, "15 Dec" or "15 Dec 2026". */
+export const utcDate = (ms: number, year = false, timeZone?: string): string => {
+  const p = clockParts(ms, timeZone);
+  const base = `${p.day} ${p.month}`;
+  return year ? `${base} ${p.year}` : base;
 };
 
-/** Date and time together in the browser's local zone. */
-export const utcStamp = (ms: number, seconds = true): string => `${utcDate(ms)} ${utcTime(ms, seconds)}`;
+/** Date and time together in the viewer's zone. */
+export const utcStamp = (ms: number, seconds = true, timeZone?: string): string =>
+  `${utcDate(ms, false, timeZone)} ${utcTime(ms, seconds, timeZone)}`;
