@@ -2,7 +2,13 @@ import { Activity, Info, ListChecks, Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { useDynamoHistory, useNoaa } from "@/hooks/use-capsule-feeds";
 import { useCountUpTotals } from "@/hooks/use-count-up-totals";
 import { useNow } from "@/hooks/use-now";
@@ -11,12 +17,15 @@ import { revisedNote, sealSnapshot, type Seal } from "@/lib/capsule/seal";
 import {
   LIGHT_SECONDS,
   VORTEX_THRESHOLD,
-  accumulateTotals,
   activityFromFlux,
+  applyFeedSnapshot,
+  countPlayed,
+  emptyPanelLedger,
   flareClass,
   formatDuration,
+  panelReadout,
+  replayPlayed,
   replaySinceLast,
-  replayProgress,
   summarize,
   utcDate,
   utcStamp,
@@ -56,7 +65,9 @@ function simulate(n: number): Evaluation {
   const verdict: Verdict = r < 0.5 ? "PASS" : r < 0.8 ? "NEEDS_REVISION" : "REJECT";
   const va = 0.45 + Math.random() * 0.54;
   const now = Date.now();
-  const hash = Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+  const hash = Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join(
+    "",
+  );
   return {
     key: `demo-${now}-${n}`,
     id: hash.slice(0, 8),
@@ -105,18 +116,22 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [sheet, setSheet] = useState<"sun" | "evals" | null>(null);
   const [streamed, setStreamed] = useState(0);
+  const [ledger, setLedger] = useState(emptyPanelLedger);
+  const ledgerRef = useRef(ledger);
 
-  const evaluations = useMemo(() => (demo ? demoEvals : (history.data ?? [])), [demo, demoEvals, history.data]);
+  const evaluations = useMemo(
+    () => (demo ? demoEvals : (history.data ?? [])),
+    [demo, demoEvals, history.data],
+  );
   const replayRun = useMemo(() => replaySinceLast(evaluations), [evaluations]);
   const replayId = replayRun.map((e) => e.key).join("\n");
-  const [realTotals, setRealTotals] = useState(() => summarize([]));
-  const totalsRef = useRef(realTotals);
   const demoSummary = useMemo(() => summarize(demoEvals), [demoEvals]);
   const summary = useMemo(
-    () => (demo ? demoSummary : realTotals),
-    [demo, demoSummary, realTotals],
+    () => (demo ? demoSummary : ledger.totals),
+    [demo, demoSummary, ledger.totals],
   );
   const displayedTotals = useCountUpTotals(summary, paused);
+  const readout = panelReadout(displayedTotals);
   const latest = evaluations[0];
   const lastProof = useMemo(() => evaluations.find((e) => e.isProof), [evaluations]);
 
@@ -223,18 +238,23 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const seen = useRef(new Set<string>());
   const liveQueue = useRef<Evaluation[]>([]);
   const liveShown = useRef<Evaluation[]>([]);
-  const primed = useRef(false);
   useEffect(() => {
     const data = history.data;
     if (!data) return;
-    const step = accumulateTotals(primed.current ? totalsRef.current : null, data, seen.current);
-    primed.current = true;
-    totalsRef.current = step.totals;
-    setRealTotals(step.totals);
-    if (!step.fresh.length) return;
-    setSessionNew((n) => n + step.fresh.length);
-    liveQueue.current = step.fresh;
-    liveShown.current = [];
+    const applied = applyFeedSnapshot(
+      ledgerRef.current,
+      data,
+      replaySinceLast(data),
+      liveQueue.current,
+      seen.current,
+    );
+    if (applied.queued !== liveQueue.current) {
+      liveQueue.current = applied.queued;
+      liveShown.current = [];
+    }
+    if (applied.ledger === ledgerRef.current) return;
+    ledgerRef.current = applied.ledger;
+    setLedger(applied.ledger);
   }, [history.data]);
 
   const demoCount = useRef(0);
@@ -258,6 +278,16 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const replayRef = useRef(replayRun);
   replayRef.current = replayRun;
 
+  // Count a row when the stream shows it. A chosen "show on the Sun" burst does not.
+  const reveal = useCallback((e: Evaluation, live: boolean) => {
+    const prev = ledgerRef.current;
+    const next = countPlayed(prev, [e]);
+    if (next === prev) return;
+    ledgerRef.current = next;
+    setLedger(next);
+    if (live) setSessionNew((n) => n + (next.totals.total - prev.totals.total));
+  }, []);
+
   // Replay the evaluations since the latest one until a newer row arrives.
   // Fresh data interrupts the loop with one live burst at a time.
   // The timer stays up while a refetch returns the same ten.
@@ -274,6 +304,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
       if (fresh) {
         liveShown.current.push(fresh);
         setStreamed(0);
+        reveal(fresh, true);
         fire(fresh, "live");
         return;
       }
@@ -285,6 +316,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
       const e = current[i];
       if (e) {
         setStreamed(i + 1);
+        reveal(e, false);
         fire(e, "replay", i + 1, current.length);
       }
     };
@@ -294,15 +326,15 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
       window.clearTimeout(first);
       window.clearInterval(id);
     };
-  }, [paused, demo, replayId, fire]);
+  }, [paused, demo, replayId, fire, reveal]);
 
-  // The tally follows the stream and holds while a new live evaluation is shown.
+  // Pass label for the status line: the prefix of this replay pass, oldest first.
   const replayTally = useMemo(
-    () => (streamed > 0 ? replayProgress(replayRun, streamed) : null),
+    () => (streamed > 0 ? replayPlayed(replayRun, streamed) : null),
     [streamed, replayRun],
   );
 
-
+  // A chosen burst replays on the Sun and does not count. The stream is what moves the totals.
   const replayOne = (e: Evaluation) => {
     setSelected(null);
     setSheet(null);
@@ -310,7 +342,13 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   };
 
   const activeEval = active ? evaluations.find((e) => e.key === active.key) : undefined;
-  const dynamoState = demo ? "ready" : history.isError && !history.data ? "error" : history.data ? "ready" : "loading";
+  const dynamoState = demo
+    ? "ready"
+    : history.isError && !history.data
+      ? "error"
+      : history.data
+        ? "ready"
+        : "loading";
   const dynamoStale = !demo && history.isError && !!history.data;
 
   let status = "Listening for Dynamo…";
@@ -333,21 +371,33 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
     <div className="flex min-w-0 flex-col gap-1.5">
       <p className="flex min-w-0 items-center gap-2 text-[13px]" role="status" aria-live="polite">
         <span
-          className={cn("size-2 shrink-0 rounded-full", isLive ? "animate-live bg-primary" : "bg-muted-foreground")}
+          className={cn(
+            "size-2 shrink-0 rounded-full",
+            isLive ? "animate-live bg-primary" : "bg-muted-foreground",
+          )}
           aria-hidden="true"
         />
-        <span key={active?.key ?? status} className={cn("truncate", active && !paused && "replay-now")} data-testid="capsule-status">
+        <span
+          key={active?.key ?? status}
+          className={cn("truncate", active && !paused && "replay-now")}
+          data-testid="capsule-status"
+        >
           {status}
         </span>
       </p>
       <p className="hidden truncate pl-4 font-mono text-[11px] text-muted-foreground sm:block">
-        {dynamoStale
-          ? "Dynamo feed interrupted"
-          : replayTally && !paused
-            ? <span data-testid="replay-tally">This replay · {replayTally.pass} {replayTally.pass === 1 ? "proof" : "proofs"} · {replayTally.vortex} {replayTally.vortex === 1 ? "vortex" : "vortexes"}</span>
-          : lastProof
-            ? `Last proof ${formatDuration(now - lastProof.time)} ago`
-            : ""}
+        {dynamoStale ? (
+          "Dynamo feed interrupted"
+        ) : replayTally && !paused ? (
+          <span data-testid="replay-tally">
+            This replay · {replayTally.pass} {replayTally.pass === 1 ? "proof" : "proofs"} ·{" "}
+            {replayTally.vortex} {replayTally.vortex === 1 ? "vortex" : "vortexes"}
+          </span>
+        ) : lastProof ? (
+          `Last proof ${formatDuration(now - lastProof.time)} ago`
+        ) : (
+          ""
+        )}
       </p>
     </div>
   );
@@ -355,7 +405,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const evalsPanel = (
     <EvaluationsPanel
       evaluations={evaluations}
-      summary={summary}
+      totals={displayedTotals}
       filter={filter}
       onFilter={onFilter}
       onSelect={setSelected}
@@ -363,7 +413,6 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
       sessionNew={sessionNew}
       now={now}
       state={dynamoState}
-      displayedTotals={displayedTotals}
       onAir={paused ? null : (activeEval ?? null)}
     />
   );
@@ -390,20 +439,35 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
 
       <div className="observatory-intro pointer-events-none absolute z-10">
         <p className="eyebrow text-primary">An oracle beyond ourselves</p>
-        <h2>A source of truth.<br /><span>150 million km away.</span></h2>
+        <h2>
+          A source of truth.
+          <br />
+          <span>150 million km away.</span>
+        </h2>
       </div>
-      <p className="calm-note pointer-events-none z-10">{paused ? "STILL VIEW · NO FLASHES · LIVE DATA" : "LIVE STREAM · REPLAYS UNTIL NEW DATA ARRIVES"}</p>
+      <p className="calm-note pointer-events-none z-10">
+        {paused
+          ? "STILL VIEW · NO FLASHES · LIVE DATA"
+          : "LIVE STREAM · REPLAYS UNTIL NEW DATA ARRIVES"}
+      </p>
 
       {/* Top bar */}
       <header className="observatory-header pointer-events-none absolute inset-x-0 top-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-4 md:grid-cols-[1fr_auto_1fr]">
         <div className="text-legible min-w-0">
-          <h1 className="brand-title truncate">Light Capsule<span className="text-primary">.</span></h1>
+          <h1 className="brand-title truncate">
+            Light Capsule<span className="text-primary">.</span>
+          </h1>
           <p className="eyebrow mt-1.5 truncate">0xRay / Solar observatory</p>
         </div>
 
         <div className="text-legible hidden text-center md:block">
           <p className="eyebrow">Light departed the Sun</p>
-          <p className="mt-1 font-mono text-[18px] tabular-nums text-primary">{leftSun}<span className="ml-2 text-[11px] text-muted-foreground">{utcDate(now - LIGHT_SECONDS * 1000, true)}</span></p>
+          <p className="mt-1 font-mono text-[18px] tabular-nums text-primary">
+            {leftSun}
+            <span className="ml-2 text-[11px] text-muted-foreground">
+              {utcDate(now - LIGHT_SECONDS * 1000, true)}
+            </span>
+          </p>
         </div>
 
         <div className="pointer-events-auto flex items-center justify-end gap-2">
@@ -419,7 +483,11 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
             aria-label={paused ? "Play gentle motion" : "Pause gentle motion"}
             onClick={() => setPaused((p) => !p)}
           >
-            {paused ? <Play className="size-4" aria-hidden="true" /> : <Pause className="size-4" aria-hidden="true" />}
+            {paused ? (
+              <Play className="size-4" aria-hidden="true" />
+            ) : (
+              <Pause className="size-4" aria-hidden="true" />
+            )}
             <span className="hidden sm:inline">{paused ? "Gentle motion" : "Still view"}</span>
           </Button>
           <Button
@@ -437,30 +505,56 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
 
       {/* Desktop: instrument panels either side of the Sun */}
       <aside className="instrument-panel solar-panel panel thin-scroll absolute z-10 overflow-y-auto p-5">
-        <p className="instrument-index"><span>01 / SOLAR TELEMETRY</span><span>↗</span></p>
+        <p className="instrument-index">
+          <span>01 / SOLAR TELEMETRY</span>
+          <span>↗</span>
+        </p>
         <SunPanel readings={readings} now={now} />
-        <div className="solar-footnote"><span className="eyebrow">Independent signal</span><p>Measured sunlight.<br />Not another model’s opinion.</p><span className="eyebrow">NOAA GOES / Dynamo</span></div>
+        <div className="solar-footnote">
+          <span className="eyebrow">Independent signal</span>
+          <p>
+            Measured sunlight.
+            <br />
+            Not another model’s opinion.
+          </p>
+          <span className="eyebrow">NOAA GOES / Dynamo</span>
+        </div>
       </aside>
 
       <aside className="instrument-panel evaluation-panel panel absolute z-10 flex-col p-5">
-        <p className="instrument-index"><span>02 / GOVERNANCE SIGNAL</span><span>↗</span></p>
+        <p className="instrument-index">
+          <span>02 / GOVERNANCE SIGNAL</span>
+          <span>↗</span>
+        </p>
         {evalsPanel}
       </aside>
 
       <div className="signal-timeline panel absolute z-10 flex-col gap-3 p-4">
         <p className="eyebrow">03 / Live stream</p>
         {statusLine}
-        <Timeline evaluations={evaluations} activeKey={active?.key ?? null} now={now} onSelect={setSelected} />
+        <Timeline
+          evaluations={evaluations}
+          activeKey={active?.key ?? null}
+          now={now}
+          onSelect={setSelected}
+        />
       </div>
 
       {/* Phone and tablet: a dock that opens each panel */}
       <div className="mobile-dock panel absolute inset-x-3 bottom-3 z-10 flex flex-col gap-3 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <p className="text-[13px] text-muted-foreground md:hidden">
-          This light left the Sun at <span className="font-mono tabular-nums text-primary">{leftSun}</span> · {utcDate(now - LIGHT_SECONDS * 1000, true)}
+          This light left the Sun at{" "}
+          <span className="font-mono tabular-nums text-primary">{leftSun}</span> ·{" "}
+          {utcDate(now - LIGHT_SECONDS * 1000, true)}
         </p>
         {statusLine}
         <div className="hidden sm:block">
-          <Timeline evaluations={evaluations} activeKey={active?.key ?? null} now={now} onSelect={setSelected} />
+          <Timeline
+            evaluations={evaluations}
+            activeKey={active?.key ?? null}
+            now={now}
+            onSelect={setSelected}
+          />
         </div>
         <div className="grid grid-cols-2 gap-2">
           <button
@@ -470,8 +564,12 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
           >
             <Activity className="size-4 shrink-0 text-xray-long" aria-hidden="true" />
             <span className="min-w-0">
-              <span className="block font-display text-2xl leading-none">{flareClass(readings.xrayLong)}</span>
-              <span className="mt-1 block truncate text-[12px] text-muted-foreground">The Sun now</span>
+              <span className="block font-display text-2xl leading-none">
+                {flareClass(readings.xrayLong)}
+              </span>
+              <span className="mt-1 block truncate text-[12px] text-muted-foreground">
+                The Sun now
+              </span>
             </span>
           </button>
           <button
@@ -482,9 +580,9 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
             <ListChecks className="size-4 shrink-0 text-pass" aria-hidden="true" />
             <span className="min-w-0">
               <span className="block font-display text-2xl leading-none tabular-nums">
-                {dynamoState !== "ready" ? "–" : displayedTotals.pass}
+                {dynamoState !== "ready" ? "–" : readout.proofs}
                 <span className="text-base text-muted-foreground">
-                  {dynamoState !== "ready" ? "" : ` / ${displayedTotals.total}`}
+                  {dynamoState !== "ready" ? "" : ` / ${readout.evaluated}`}
                 </span>
               </span>
               <span className="mt-1 block truncate text-[12px] text-muted-foreground">
@@ -496,7 +594,10 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
       </div>
 
       <Sheet open={sheet !== null} onOpenChange={(open) => (open ? undefined : setSheet(null))}>
-        <SheetContent side="bottom" className="panel flex h-[86dvh] flex-col rounded-b-none p-5 xl:hidden">
+        <SheetContent
+          side="bottom"
+          className="panel flex h-[86dvh] flex-col rounded-b-none p-5 xl:hidden"
+        >
           <SheetHeader className="sr-only">
             <SheetTitle>{sheet === "sun" ? "The Sun now" : "Evaluations"}</SheetTitle>
             <SheetDescription>

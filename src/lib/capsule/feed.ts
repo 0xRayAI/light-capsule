@@ -110,9 +110,10 @@ export function normalizeEntry(raw: unknown): Evaluation {
     reason: str(r["hammerReason"]),
     tdf,
     hash,
-    pin: sp["observationTimes"] != null && sp["values"] != null
-      ? { observationTimes: sp["observationTimes"], values: sp["values"] }
-      : null,
+    pin:
+      sp["observationTimes"] != null && sp["values"] != null
+        ? { observationTimes: sp["observationTimes"], values: sp["values"] }
+        : null,
     observedAt: parseInstant(sp["observationTime"]),
     emittedAt: parseInstant(sp["emissionTime"]),
     lightSeconds: num(sp["lightTimeSeconds"]) ?? LIGHT_SECONDS,
@@ -208,7 +209,12 @@ export function addNewTotals(base: Summary, fresh: readonly Evaluation[]): Summa
     revise: base.revise + added.revise,
     reject: base.reject + added.reject,
     vortex: base.vortex + added.vortex,
-    from: base.from === null ? added.from : added.from === null ? base.from : Math.min(base.from, added.from),
+    from:
+      base.from === null
+        ? added.from
+        : added.from === null
+          ? base.from
+          : Math.min(base.from, added.from),
     to: base.to === null ? added.to : added.to === null ? base.to : Math.max(base.to, added.to),
   };
 }
@@ -233,13 +239,103 @@ export function accumulateTotals(
   return { totals: addNewTotals(previous, fresh), fresh };
 }
 
+/**
+ * The one total every numbers panel shows.
+ * `counted` is the set of evaluation keys already inside `totals`.
+ */
+export interface PanelLedger {
+  counted: ReadonlySet<string>;
+  totals: Summary;
+}
+
+export function emptyPanelLedger(): PanelLedger {
+  return { counted: new Set<string>(), totals: summarize([]) };
+}
+
+/**
+ * Add stream rows that are not yet counted.
+ * A replay loop, a restarted replay, or the same row twice in one batch adds nothing.
+ * Simulated rows never count. Returns the same ledger when nothing new was added.
+ */
+export function countPlayed(ledger: PanelLedger, played: readonly Evaluation[]): PanelLedger {
+  const counted = new Set(ledger.counted);
+  const fresh: Evaluation[] = [];
+  for (const e of played) {
+    if (e.simulated || counted.has(e.key)) continue;
+    counted.add(e.key);
+    fresh.push(e);
+  }
+  if (!fresh.length) return ledger;
+  return { counted, totals: addNewTotals(ledger.totals, fresh) };
+}
+
+/**
+ * Count loaded rows the stream will not play.
+ * The replay window and the live queue stay uncounted until `countPlayed`.
+ * Rows already counted stay counted when a later snapshot drops them.
+ */
+function settleUnplayed(
+  ledger: PanelLedger,
+  history: readonly Evaluation[],
+  replay: readonly Evaluation[],
+  queued: readonly Evaluation[],
+): PanelLedger {
+  const hold = new Set<string>();
+  for (const e of replay) hold.add(e.key);
+  for (const e of queued) hold.add(e.key);
+  const settled = history.filter((e) => !e.simulated && !hold.has(e.key));
+  return countPlayed(ledger, settled);
+}
+
+/**
+ * Fold one history snapshot into the panel ledger.
+ * The first call (`seen` empty) is the opening: every loaded row outside `replay`
+ * is already totalled, and the replay itself starts uncounted.
+ * A later call with new rows replaces `queued` with those rows, oldest first,
+ * and does not count them until they play. A row that leaves the queue, the replay,
+ * and the history is counted so it is not lost. `seen` is updated in place.
+ */
+export function applyFeedSnapshot(
+  ledger: PanelLedger,
+  history: readonly Evaluation[],
+  replay: readonly Evaluation[],
+  queued: Evaluation[],
+  seen: Set<string>,
+): { ledger: PanelLedger; queued: Evaluation[] } {
+  const opening = seen.size === 0;
+  const fresh = opening ? [] : takeNew(history, seen);
+  if (opening) {
+    for (const e of history) seen.add(e.key);
+  }
+  // Keep the caller's queue array when nothing new arrived, so a player
+  // draining it with shift() is the same queue the next snapshot sees.
+  const nextQueue = fresh.length ? fresh : queued;
+  const replayKeys = new Set(replay.map((e) => e.key));
+  const queueKeys = new Set(nextQueue.map((e) => e.key));
+  const historyKeys = new Set(history.map((e) => e.key));
+  const orphaned = fresh.length
+    ? queued.filter(
+        (e) => !queueKeys.has(e.key) && !replayKeys.has(e.key) && !historyKeys.has(e.key),
+      )
+    : [];
+  return {
+    ledger: settleUnplayed(countPlayed(ledger, orphaned), history, replay, nextQueue),
+    queued: nextQueue,
+  };
+}
+
 /** Presentation-only count-up; never overshoots or changes the real target. */
 export function countUpTotals(start: Summary, target: Summary, fraction: number): Summary {
   const t = Math.max(0, Math.min(1, fraction));
   const count = (a: number, b: number) => Math.round(a + (b - a) * t);
-  return { ...target, total: count(start.total, target.total), pass: count(start.pass, target.pass),
-    revise: count(start.revise, target.revise), reject: count(start.reject, target.reject),
-    vortex: count(start.vortex, target.vortex) };
+  return {
+    ...target,
+    total: count(start.total, target.total),
+    pass: count(start.pass, target.pass),
+    revise: count(start.revise, target.revise),
+    reject: count(start.reject, target.reject),
+    vortex: count(start.vortex, target.vortex),
+  };
 }
 
 /**
@@ -249,6 +345,56 @@ export function countUpTotals(start: Summary, target: Summary, fraction: number)
 export function replayProgress(evals: readonly Evaluation[], shown: number): Summary {
   const count = Math.max(0, Math.min(shown, evals.length));
   return summarize(evals.slice(evals.length - count));
+}
+
+/**
+ * Totals of the prefix a replay has shown.
+ * `replay` is oldest first, the same order the player emits proposals.
+ * `shown` 0 is the beginning of the pass.
+ */
+export function replayPlayed(replay: readonly Evaluation[], shown: number): Summary {
+  const count = Math.max(0, Math.min(shown, replay.length));
+  return summarize(replay.slice(0, count));
+}
+
+/** Figures for every numbers panel. One object, so the surfaces cannot drift. */
+export interface PanelReadout {
+  proofs: number;
+  vortexes: number;
+  evaluated: number;
+  chips: {
+    all: number;
+    pass: number;
+    revise: number;
+    reject: number;
+    vortex: number;
+  };
+  /** Verdict segments. These add up to `evaluated`. Vortexes overlap them. */
+  bar: {
+    pass: number;
+    revise: number;
+    reject: number;
+  };
+}
+
+export function panelReadout(totals: Summary): PanelReadout {
+  return {
+    proofs: totals.pass,
+    vortexes: totals.vortex,
+    evaluated: totals.total,
+    chips: {
+      all: totals.total,
+      pass: totals.pass,
+      revise: totals.revise,
+      reject: totals.reject,
+      vortex: totals.vortex,
+    },
+    bar: {
+      pass: totals.pass,
+      revise: totals.revise,
+      reject: totals.reject,
+    },
+  };
 }
 
 /**

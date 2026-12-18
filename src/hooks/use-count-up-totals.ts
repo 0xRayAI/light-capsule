@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { countUpTotals, summarize, type Summary } from "@/lib/capsule/feed";
 
-/** Share one animated total across desktop, the phone dock, and the phone sheet. */
+/** Share one animated total across desktop stats, the phone dock, the phone sheet, and the filter chips. */
 export function useCountUpTotals(target: Summary, paused: boolean): Summary {
   const [shown, setShown] = useState<Summary>(() => summarize([]));
   const current = useRef(shown);

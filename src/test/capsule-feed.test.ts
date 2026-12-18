@@ -5,11 +5,16 @@ import { describe, expect, it } from "vitest";
 
 import {
   accumulateTotals,
+  applyFeedSnapshot,
+  countPlayed,
+  emptyPanelLedger,
   flareClass,
   addNewTotals,
   countUpTotals,
   normalizeEntry,
   mostRecentRun,
+  panelReadout,
+  replayPlayed,
   replaySinceLast,
   summarize,
   RUN_GAP_MS,
@@ -22,6 +27,8 @@ import {
   utcDate,
   utcStamp,
   utcTime,
+  type Evaluation,
+  type PanelLedger,
 } from "@/lib/capsule/feed";
 
 const entry = (over: Record<string, unknown>, proposal = "p", ts = "2026-12-15T12:00:00.000Z") => ({
@@ -56,7 +63,11 @@ describe("history", () => {
       entry({ fullBox7DVerdict: "PASS", vortexAlignment: 0.9 }, "a", "2026-12-15T12:03:00.000Z"),
       entry({ fullBox7DVerdict: "REJECT", vortexAlignment: 0.1 }, "b", "2026-12-15T12:02:00.000Z"),
       entry({ fullBox7DVerdict: "REJECT", vortexAlignment: 0.1 }, "b", "2026-12-15T12:02:00.000Z"),
-      entry({ fullBox7DVerdict: "NEEDS_REVISION", vortexAlignment: 0.8 }, "c", "2026-12-15T12:01:00.000Z"),
+      entry(
+        { fullBox7DVerdict: "NEEDS_REVISION", vortexAlignment: 0.8 },
+        "c",
+        "2026-12-15T12:01:00.000Z",
+      ),
     ],
   };
 
@@ -81,17 +92,28 @@ describe("history", () => {
 });
 
 describe("latest run", () => {
-  const at = (minutes: number, verdict = "PASS") => normalizeEntry(entry(
-    { evaluatedAtMs: Date.UTC(2026, 11, 15, 12, minutes), fullBox7DVerdict: verdict },
-    `proposal-${minutes}`,
-  ));
+  const at = (minutes: number, verdict = "PASS") =>
+    normalizeEntry(
+      entry(
+        { evaluatedAtMs: Date.UTC(2026, 11, 15, 12, minutes), fullBox7DVerdict: verdict },
+        `proposal-${minutes}`,
+      ),
+    );
 
   it("replays only the newest close-together cluster, keeping full history intact", () => {
     const history = [at(45), at(43, "REJECT"), at(40), at(20), at(18)];
-    expect(mostRecentRun(history).map((e) => e.proposal)).toEqual(["proposal-45", "proposal-43", "proposal-40"]);
+    expect(mostRecentRun(history).map((e) => e.proposal)).toEqual([
+      "proposal-45",
+      "proposal-43",
+      "proposal-40",
+    ]);
     expect(summarize(history).total).toBe(5);
     expect(replayProgress(mostRecentRun(history), 0).total).toBe(0);
-    expect(replayProgress(mostRecentRun(history), 2)).toMatchObject({ total: 2, pass: 1, reject: 1 });
+    expect(replayProgress(mostRecentRun(history), 2)).toMatchObject({
+      total: 2,
+      pass: 1,
+      reject: 1,
+    });
   });
 
   it("includes the ten-minute boundary but excludes larger gaps", () => {
@@ -222,7 +244,6 @@ describe("NOAA readings", () => {
   });
 });
 
-
 describe("feed instants", () => {
   it("reads a zoneless clock as UTC, and keeps offsets that are already present", () => {
     const utc = Date.UTC(2026, 11, 14, 23, 59, 30);
@@ -231,7 +252,10 @@ describe("feed instants", () => {
     expect(parseInstant("2026-12-14T23:59:30.000Z")).toBe(utc);
     expect(parseInstant("2026-12-15 09:00:00.000")).toBe(Date.UTC(2026, 11, 15, 9, 0, 0));
     expect(parseInstant("2026-12-14T17:59:30-06:00")).toBe(utc);
-    expect(parseXray([{ energy: "0.1-0.8nm", flux: 1.4e-7, time_tag: "2026-12-14T23:59:30" }]).observedAt).toBe(utc);
+    expect(
+      parseXray([{ energy: "0.1-0.8nm", flux: 1.4e-7, time_tag: "2026-12-14T23:59:30" }])
+        .observedAt,
+    ).toBe(utc);
   });
 });
 
@@ -252,7 +276,9 @@ describe("real-data-only counters", () => {
   it("increments only unseen evaluations and holds through repeated polls or replays", () => {
     const seen = new Set(loaded.map((e) => e.key));
     const baseline = summarize(loaded);
-    const fresh = normalizeEntry(entry({ fullBox7DVerdict: "PASS", vortexAlignment: 0.8 }, "fresh"));
+    const fresh = normalizeEntry(
+      entry({ fullBox7DVerdict: "PASS", vortexAlignment: 0.8 }, "fresh"),
+    );
     // Upstream dropped the oldest row: the baseline must not fall back.
     const poll = [fresh, loaded[0]!];
     const next = addNewTotals(baseline, takeNew(poll, seen));
@@ -266,5 +292,207 @@ describe("real-data-only counters", () => {
   it("never adds simulated bursts to real totals", () => {
     const simulated = { ...loaded[0]!, simulated: true };
     expect(addNewTotals(summarize(loaded), [simulated])).toEqual(summarize(loaded));
+  });
+});
+
+describe("stream panels", () => {
+  const row = (minutes: number, verdict = "PASS", alignment = 0.2) =>
+    normalizeEntry(
+      entry(
+        {
+          evaluatedAtMs: Date.UTC(2026, 11, 15, 12, minutes),
+          fullBox7DVerdict: verdict,
+          vortexAlignment: alignment,
+        },
+        `proposal-${minutes}`,
+      ),
+    );
+
+  // Newest first, as parseHistory returns. Twelve rows: two sit before the
+  // ten-evaluation replay, which plays oldest first.
+  const history = [
+    row(12, "PASS", 0.9),
+    row(11, "REJECT", 0.2),
+    row(10, "NEEDS_REVISION", 0.8),
+    row(9, "PASS", 0.1),
+    row(8, "REJECT", 0.9),
+    row(7, "PASS", 0.2),
+    row(6, "NEEDS_REVISION", 0.1),
+    row(5, "PASS", 0.8),
+    row(4, "REJECT", 0.2),
+    row(3, "PASS", 0.9),
+    row(2, "NEEDS_REVISION", 0.2),
+    row(1, "PASS", 0.1),
+  ];
+
+  function open(rows: Evaluation[] = history) {
+    const seen = new Set<string>();
+    const queued: Evaluation[] = [];
+    const applied = applyFeedSnapshot(
+      emptyPanelLedger(),
+      rows,
+      replaySinceLast(rows),
+      queued,
+      seen,
+    );
+    return { seen, queued: applied.queued, ledger: applied.ledger, replay: replaySinceLast(rows) };
+  }
+
+  function snapshot(
+    ledger: PanelLedger,
+    rows: Evaluation[],
+    queued: Evaluation[],
+    seen: Set<string>,
+  ) {
+    return applyFeedSnapshot(ledger, rows, replaySinceLast(rows), queued, seen);
+  }
+
+  it("starts at the beginning of the replay and counts up in the order proposals play", () => {
+    const { ledger: opened, replay } = open();
+    const prior = history.filter((e) => !replay.some((r) => r.key === e.key));
+    expect(replay).toHaveLength(10);
+    expect(replay[0]?.proposal).toBe("proposal-3");
+    expect(replay[9]?.proposal).toBe("proposal-12");
+    expect(opened.totals).toEqual(summarize(prior));
+    expect(opened.totals.total).toBe(2);
+    expect(replay.every((e) => !opened.counted.has(e.key))).toBe(true);
+    expect(replayPlayed(replay, 0).total).toBe(0);
+
+    let ledger = opened;
+    replay.forEach((event, i) => {
+      ledger = countPlayed(ledger, [event]);
+      const played = replay.slice(0, i + 1);
+      expect(ledger.totals).toEqual(summarize([...prior, ...played]));
+      expect(replayPlayed(replay, i + 1)).toEqual(summarize(played));
+      expect(ledger.totals.total).toBe(prior.length + played.length);
+    });
+    expect(ledger.totals).toEqual(summarize(history));
+  });
+
+  it("counts a live evaluation when it plays, not when the poll arrives", () => {
+    let { ledger, seen, queued, replay } = open();
+    for (const event of replay) ledger = countPlayed(ledger, [event]);
+    expect(ledger.totals.total).toBe(history.length);
+
+    const live = row(13, "PASS", 0.95);
+    const nextHistory = [live, ...history];
+    const arrived = snapshot(ledger, nextHistory, queued, seen);
+    expect(arrived.queued.map((e) => e.proposal)).toEqual(["proposal-13"]);
+    expect(arrived.ledger.counted.has(live.key)).toBe(false);
+    expect(arrived.ledger.totals).toEqual(ledger.totals);
+
+    const shown = countPlayed(arrived.ledger, arrived.queued);
+    expect(shown.totals).toEqual(summarize(nextHistory));
+    expect(shown.totals).toMatchObject({
+      total: history.length + 1,
+      pass: ledger.totals.pass + 1,
+      vortex: ledger.totals.vortex + 1,
+    });
+    expect(countPlayed(shown, [live])).toBe(shown);
+  });
+
+  it("continues from the in-progress replay when a live row starts playing", () => {
+    let { ledger, seen, queued } = open();
+    const replay = replaySinceLast(history);
+    ledger = countPlayed(ledger, [replay[0]!]);
+    const at = ledger.totals.total;
+    const live = row(13, "PASS", 0.4);
+    const arrived = snapshot(ledger, [live, ...history], queued, seen);
+    expect(arrived.ledger.totals.total).toBe(at);
+    expect(arrived.ledger.counted.has(live.key)).toBe(false);
+    const shown = countPlayed(arrived.ledger, [live]);
+    expect(shown.totals.total).toBe(at + 1);
+    expect(shown.totals.pass).toBe(arrived.ledger.totals.pass + 1);
+    // The row already played is not added again. The rest of the replay still counts up.
+    expect(countPlayed(shown, [replay[0]!])).toBe(shown);
+    const rest = countPlayed(shown, replay.slice(1));
+    expect(rest.totals.total).toBe(history.length + 1);
+    expect(rest.totals).toEqual(summarize([live, ...history]));
+  });
+
+  it("does not inflate on duplicate rows, a replay restart, or a poll that drops rows", () => {
+    const { ledger: opened, seen, replay } = open();
+    const first = countPlayed(opened, [replay[0]!, replay[0]!, replay[0]!]);
+    expect(first.totals.total).toBe(opened.totals.total + 1);
+
+    let played = opened;
+    for (const event of replay) played = countPlayed(played, [event]);
+    let restarted = played;
+    for (const event of [...replay, replay[0]!]) restarted = countPlayed(restarted, [event]);
+    expect(restarted).toBe(played);
+
+    const same = snapshot(played, history, [], seen);
+    expect(same.ledger).toBe(played);
+    expect(same.queued).toEqual([]);
+
+    const evicted = snapshot(played, history.slice(0, 3), [], seen);
+    expect(evicted.ledger.totals).toEqual(played.totals);
+    expect(evicted.ledger.totals.total).toBeGreaterThan(summarize(history.slice(0, 3)).total);
+
+    const simulated = { ...replay[0]!, key: "simulated-row", simulated: true };
+    expect(countPlayed(played, [simulated])).toBe(played);
+  });
+
+  it("keeps every numbers panel on one readout through replay and live play", () => {
+    let { ledger, seen, queued, replay } = open();
+    const surfaces = (current: PanelLedger) => {
+      const desktop = panelReadout(current.totals);
+      const phoneDock = panelReadout(current.totals);
+      const phoneSheet = panelReadout(current.totals);
+      return { desktop, phoneDock, phoneSheet };
+    };
+
+    const expectSynced = (current: PanelLedger) => {
+      const { desktop, phoneDock, phoneSheet } = surfaces(current);
+      expect(phoneDock).toEqual(desktop);
+      expect(phoneSheet).toEqual(desktop);
+      expect(desktop.proofs).toBe(current.totals.pass);
+      expect(desktop.vortexes).toBe(current.totals.vortex);
+      expect(desktop.evaluated).toBe(current.totals.total);
+      expect(desktop.chips).toEqual({
+        all: desktop.evaluated,
+        pass: desktop.proofs,
+        revise: current.totals.revise,
+        reject: current.totals.reject,
+        vortex: desktop.vortexes,
+      });
+      expect(desktop.bar.pass + desktop.bar.revise + desktop.bar.reject).toBe(desktop.evaluated);
+      // The phone dock shows proofs / evaluated from this same readout.
+      expect(phoneDock.proofs).toBe(desktop.chips.pass);
+      expect(phoneDock.evaluated).toBe(desktop.chips.all);
+    };
+
+    expectSynced(ledger);
+    const opening = ledger.totals.total;
+    replay.forEach((event, i) => {
+      ledger = countPlayed(ledger, [event]);
+      expect(ledger.totals.total).toBe(opening + i + 1);
+      expectSynced(ledger);
+    });
+
+    const live = row(13, "REJECT", 0.96);
+    const arrived = snapshot(ledger, [live, ...history], queued, seen);
+    expect(arrived.ledger.totals).toEqual(ledger.totals);
+    expectSynced(arrived.ledger);
+    const shown = countPlayed(arrived.ledger, [live]);
+    expect(shown.totals.total).toBe(ledger.totals.total + 1);
+    expect(shown.totals.reject).toBe(ledger.totals.reject + 1);
+    expect(shown.totals.vortex).toBe(ledger.totals.vortex + 1);
+    expectSynced(shown);
+    expect(countPlayed(shown, [live, live])).toBe(shown);
+    expectSynced(shown);
+  });
+
+  it("counts a short history from zero, one replay event at a time", () => {
+    const short = history.slice(0, 4);
+    const { ledger, replay } = open(short);
+    expect(replay).toHaveLength(4);
+    expect(ledger.totals.total).toBe(0);
+    let current = ledger;
+    replay.forEach((event, i) => {
+      current = countPlayed(current, [event]);
+      expect(current.totals).toEqual(replayPlayed(replay, i + 1));
+    });
+    expect(current.totals).toEqual(summarize(short));
   });
 });

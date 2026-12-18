@@ -1,4 +1,10 @@
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 
 import { VerdictBadge } from "./verdict";
 
@@ -11,16 +17,27 @@ function Swatch({ className, children }: { className: string; children: React.Re
   );
 }
 
-export function AboutSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function AboutSheet({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="left" className="panel thin-scroll w-[min(92vw,440px)] overflow-y-auto rounded-none sm:max-w-none">
+      <SheetContent
+        side="left"
+        className="panel thin-scroll w-[min(92vw,440px)] overflow-y-auto rounded-none sm:max-w-none"
+      >
         <SheetHeader className="text-left">
           <p className="eyebrow">What you're seeing</p>
-          <SheetTitle className="font-display text-4xl font-normal leading-none">Measured light, pinned.</SheetTitle>
+          <SheetTitle className="font-display text-4xl font-normal leading-none">
+            Measured light, pinned.
+          </SheetTitle>
           <SheetDescription className="text-[15px] leading-relaxed">
-            Dynamo is 0xRay's governance oracle. It scores decisions against the measured state of the Sun instead of
-            opinion, so AI has a source of truth outside itself.
+            Dynamo is 0xRay's governance oracle. It scores decisions against the measured state of
+            the Sun instead of opinion, so AI has a source of truth outside itself.
           </SheetDescription>
         </SheetHeader>
 
@@ -29,29 +46,39 @@ export function AboutSheet({ open, onOpenChange }: { open: boolean; onOpenChange
             <h3 className="eyebrow mb-3">The solar instruments</h3>
             <ul className="space-y-2.5">
               <Swatch className="bg-xray-long">
-                <b className="font-medium">Orange</b> — long-band X-rays (0.1–0.8 nm), measured by NOAA's GOES
-                satellite. The chart shows the measured flux, not the brightness of the illustration.
+                <b className="font-medium">Orange</b> — long-band X-rays (0.1–0.8 nm), measured by
+                NOAA's GOES satellite. The chart shows the measured flux, not the brightness of the
+                illustration.
               </Swatch>
               <Swatch className="bg-xray-short">
-                <b className="font-medium">Blue</b> — short-band X-rays (0.05–0.4 nm), also from GOES.
+                <b className="font-medium">Blue</b> — short-band X-rays (0.05–0.4 nm), also from
+                GOES.
               </Swatch>
               <Swatch className="bg-spectral">
-                <b className="font-medium">Pink</b> — the spectral index. This one is computed by Dynamo, not NOAA.
+                <b className="font-medium">Pink</b> — the spectral index. This one is computed by
+                Dynamo, not NOAA.
               </Swatch>
             </ul>
             <p className="mt-3 text-muted-foreground">
-              The planetary Kp index measures geomagnetic activity. Sunlight takes about 499 seconds to arrive. The
-              Sun is an illustration driven by these readings, not a live photograph. Continuous tapered beams
-              stream toward you: their strength and speed respond to the available readings. Orange and blue
-              represent the two X-ray bands; pink represents Dynamo's computed index, not a third measured band.
-              These colours are visual labels, not the actual colours of X-rays. Missing readings produce no beams
-              for that signal.
+              The planetary Kp index measures geomagnetic activity. Sunlight takes about 499 seconds
+              to arrive. The Sun is an illustration driven by these readings, not a live photograph.
+              Continuous tapered beams stream toward you: their strength and speed respond to the
+              available readings. Orange and blue represent the two X-ray bands; pink represents
+              Dynamo's computed index, not a third measured band. These colours are visual labels,
+              not the actual colours of X-rays. Missing readings produce no beams for that signal.
             </p>
           </section>
 
           <section>
             <h3 className="eyebrow mb-3">The evaluations</h3>
-            <p>Separate from the reading-driven Sun beams, only evaluation data produces bursts or spinning funnels—no decorative pinwheels. There are two kinds of burst: every evaluation erupts in its verdict colour, largest for a proof, with a labelled marker; a vortex (alignment 0.75 or more) flies out as a spinning funnel labelled ✦ vortex with its score and verdict. Passed vortexes stay bright blue; rejected vortexes are dim with red edges. Nothing flashes across the whole screen.</p>
+            <p>
+              Separate from the reading-driven Sun beams, only evaluation data produces bursts or
+              spinning funnels—no decorative pinwheels. There are two kinds of burst: every
+              evaluation erupts in its verdict colour, largest for a proof, with a labelled marker;
+              a vortex (alignment 0.75 or more) flies out as a spinning funnel labelled ✦ vortex
+              with its score and verdict. Passed vortexes stay bright blue; rejected vortexes are
+              dim with red edges. Nothing flashes across the whole screen.
+            </p>
             <ul className="mt-3 space-y-2">
               <li className="flex items-center gap-3">
                 <VerdictBadge verdict="PASS" /> A proof.
@@ -64,9 +91,10 @@ export function AboutSheet({ open, onOpenChange }: { open: boolean; onOpenChange
               </li>
             </ul>
             <p className="mt-3 text-muted-foreground">
-              Open any evaluation to see the snapshot hash and solar reference it was pinned to. A matching hash is a
-              green ring. A row with no hash is a hollow ring. A later NOAA change of that window is a note, not a
-              failed page. “Show on the Sun” replays its burst and never changes the totals.
+              Open any evaluation to see the snapshot hash and solar reference it was pinned to. A
+              matching hash is a green ring. A row with no hash is a hollow ring. A later NOAA
+              change of that window is a note, not a failed page. “Show on the Sun” replays its
+              burst and never changes the totals.
             </p>
           </section>
 
@@ -76,48 +104,60 @@ export function AboutSheet({ open, onOpenChange }: { open: boolean; onOpenChange
               <div>
                 <dt className="font-medium text-pass">Proofs</dt>
                 <dd>
-                  Evaluations Dynamo passed. A proof is an evaluation whose verdict is PASS; “needs revision” and
-                  “reject” are not proofs.
+                  Evaluations Dynamo passed. A proof is an evaluation whose verdict is PASS; “needs
+                  revision” and “reject” are not proofs.
                 </dd>
               </div>
               <div>
                 <dt className="font-medium text-vortex">Vortexes</dt>
                 <dd>
-                  Evaluations whose vortex alignment score is 0.75 or higher, on a scale from 0 to 1. A vortex is
-                  separate from the verdict: a rejected proposal can still be a vortex, and a proof may not be one.
-                  Each flies out of the Sun as a spinning funnel labelled ✦ vortex with its score and verdict.
-                  Passed funnels are bright blue; rejected funnels are dim and red-edged.
+                  Evaluations whose vortex alignment score is 0.75 or higher, on a scale from 0 to
+                  1. A vortex is separate from the verdict: a rejected proposal can still be a
+                  vortex, and a proof may not be one. Each flies out of the Sun as a spinning funnel
+                  labelled ✦ vortex with its score and verdict. Passed funnels are bright blue;
+                  rejected funnels are dim and red-edged.
                 </dd>
               </div>
               <div>
                 <dt className="font-medium">Evaluated</dt>
                 <dd>
-                  All evaluations in the history loaded when you open the view, plus genuinely new evaluations
-                  received since then, whatever the verdict. Proofs, revisions and rejections add up to this number.
+                  Every evaluation counted so far, whatever the verdict. The count starts with the
+                  rows loaded before this replay, then adds each evaluation as it plays. Proofs,
+                  revisions and rejections add up to this number.
                 </dd>
               </div>
             </dl>
             <p className="mt-3 text-muted-foreground">
-              On opening, the numbers count up to the loaded totals once. After that, only new evaluations
-              increase them; replaying a run or selecting a burst never counts it again. Still view and reduced
-              motion show the totals without the count-up animation.
+              The numbers start where this replay starts. Rows loaded before that stretch are
+              already included, then each evaluation adds one as it plays, in the same order as the
+              proposals. A live evaluation adds one when it plays. Playing the same rows again does
+              not raise the total. Still view and reduced motion hold the numbers where the stream
+              stopped, without the count-up animation.
             </p>
           </section>
 
           <section>
             <h3 className="eyebrow mb-3">A live stream</h3>
-            <p>Only the most recent run replays one evaluation at a time, about every three seconds, until new data arrives from
-              Dynamo. A gap of more than ten minutes starts a new run; the full history stays available in the evaluation list. There are no screen-wide flashes. “Still view” stops all movement, and the view opens still
-              when your device asks for reduced motion.</p>
-            <p className="mt-3 text-muted-foreground">This is not a medical treatment or a guarantee of epilepsy safety.
-              If viewing feels uncomfortable, stop using it.</p>
+            <p>
+              Only the most recent run replays one evaluation at a time, about every three seconds,
+              until new data arrives from Dynamo. A gap of more than ten minutes starts a new run;
+              the full history stays available in the evaluation list. There are no screen-wide
+              flashes. “Still view” stops all movement, and the view opens still when your device
+              asks for reduced motion.
+            </p>
+            <p className="mt-3 text-muted-foreground">
+              This is not a medical treatment or a guarantee of epilepsy safety. If viewing feels
+              uncomfortable, stop using it.
+            </p>
           </section>
 
           <section>
             <h3 className="eyebrow mb-3">Sources</h3>
             <ul className="space-y-1.5 text-muted-foreground">
               <li>NOAA SWPC — GOES X-ray flux and planetary Kp, checked every minute.</li>
-              <li>Dynamo — public evaluation history, checked every 15 seconds while this tab is open.</li>
+              <li>
+                Dynamo — public evaluation history, checked every 15 seconds while this tab is open.
+              </li>
               <li>
                 <a
                   className="text-foreground underline underline-offset-4 hover:text-primary"
