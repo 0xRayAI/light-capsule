@@ -221,19 +221,67 @@ function windowInstant(v: unknown): number | null {
  */
 export function witnessEvaluatedAtMs(raw: unknown): number | null {
   const e = rec(raw);
-  const sp = rec(e["solarProvenance"]);
+  const receipt = witnessReceipt(e);
+  const sp = witnessProvenance(e);
   return (
     parseInstant(e["witnessedAt"]) ??
     parseInstant(e["observedAt"]) ??
     parseInstant(e["timestamp"]) ??
     num(e["evaluatedAtMs"]) ??
+    num(receipt["evaluatedAtMs"]) ??
+    parseInstant(receipt["evaluatedAt"]) ??
     parseInstant(sp["observedAt"]) ??
-    windowInstant(e["telemetryWindow"])
+    windowInstant(e["telemetryWindow"]) ??
+    windowInstant(receipt["telemetryWindow"])
   );
 }
 
+/** Phase 1 history rows carry the signed receipt; older fixtures put fields on the row. */
+function witnessReceipt(e: Rec): Rec {
+  return rec(e["receipt"]);
+}
+
+/**
+ * NOAA telemetry. Phase 1 nests it at `receipt.solarProvenance`
+ * (`observedAt`, `bzSource`, `values.{kpIndex,xrayFlux,xrayShort,protonFlux,imfBz}`).
+ * A flat top-level `solarProvenance` remains valid.
+ */
+function witnessProvenance(e: Rec): Rec {
+  const nested = rec(witnessReceipt(e)["solarProvenance"]);
+  if (Object.keys(nested).length > 0) return nested;
+  return rec(e["solarProvenance"]);
+}
+
 function witnessStableId(e: Rec): string | null {
-  return str(e["witnessId"]) ?? str(e["actionHash"]) ?? str(e["signature"]);
+  const receipt = witnessReceipt(e);
+  return (
+    str(e["witnessId"]) ??
+    str(receipt["witnessId"]) ??
+    str(e["actionHash"]) ??
+    str(receipt["actionHash"]) ??
+    str(e["signature"]) ??
+    str(receipt["signature"])
+  );
+}
+
+function witnessBand(e: Rec, sp: Rec): AdvisoryBand | null {
+  const receipt = witnessReceipt(e);
+  return toAdvisoryBand(
+    e["solarStabilityBand"] ??
+      receipt["solarStabilityBand"] ??
+      e["advisoryBand"] ??
+      receipt["advisoryBand"] ??
+      sp["solarStabilityBand"] ??
+      sp["advisoryBand"],
+  );
+}
+
+function solarNum(...candidates: unknown[]): number | null {
+  for (const candidate of candidates) {
+    const value = num(candidate);
+    if (value !== null) return value;
+  }
+  return null;
 }
 
 /** One signed witness observation. Rows with no stable id are dropped, not invented. */
@@ -241,20 +289,23 @@ export function normalizeWitness(raw: unknown): Evaluation | null {
   const e = rec(raw);
   const stableId = witnessStableId(e);
   if (!stableId) return null;
-  const sp = rec(e["solarProvenance"]);
+  const receipt = witnessReceipt(e);
+  const sp = witnessProvenance(e);
   const values = rec(sp["values"]);
   const time = witnessEvaluatedAtMs(e) ?? 0;
-  const signature = str(e["signature"]);
-  const witnessId = str(e["witnessId"]);
-  const actionHash = str(e["actionHash"]);
+  const signature = str(e["signature"]) ?? str(receipt["signature"]);
+  const witnessId = str(e["witnessId"]) ?? str(receipt["witnessId"]);
+  const actionHash = str(e["actionHash"]) ?? str(receipt["actionHash"]);
   const observedAt =
     parseInstant(sp["observedAt"]) ??
     parseInstant(e["observedAt"]) ??
-    windowInstant(e["telemetryWindow"]);
+    windowInstant(e["telemetryWindow"]) ??
+    windowInstant(receipt["telemetryWindow"]);
   return {
     key: `witness:${stableId}`,
     id: (witnessId ?? actionHash ?? stableId).slice(0, 12),
-    proposal: textOf(e["action"]) ?? textOf(e["proposal"]) ?? "",
+    proposal:
+      textOf(e["action"]) ?? textOf(e["proposal"]) ?? textOf(receipt["canonicalAction"]) ?? "",
     time,
     evaluatedAtMs: time,
     kind: "witness",
@@ -274,27 +325,29 @@ export function normalizeWitness(raw: unknown): Evaluation | null {
     emittedAt: parseInstant(sp["emissionTime"]),
     lightSeconds: num(sp["lightTimeSeconds"]) ?? LIGHT_SECONDS,
     solar: {
-      xrayLong:
-        num(sp["xrayFlux"]) ??
-        num(sp["xrayLong"]) ??
-        num(values["xrayFlux"]) ??
-        num(values["xrayLong"]),
-      xrayShort: num(sp["xrayShort"]) ?? num(values["xrayShort"]),
-      kp: num(sp["kpIndex"]) ?? num(sp["kp"]) ?? num(values["kpIndex"]) ?? num(values["kp"]),
-      spectralIndex: num(sp["spectralIndex"]) ?? num(values["spectralIndex"]),
+      xrayLong: solarNum(
+        values["xrayFlux"],
+        sp["xrayFlux"],
+        e["xrayFlux"],
+        values["xrayLong"],
+        sp["xrayLong"],
+      ),
+      xrayShort: solarNum(values["xrayShort"], sp["xrayShort"], e["xrayShort"]),
+      kp: solarNum(values["kpIndex"], sp["kpIndex"], e["kpIndex"], values["kp"], sp["kp"], e["kp"]),
+      spectralIndex: solarNum(values["spectralIndex"], sp["spectralIndex"]),
       activity: str(sp["activityLevel"]) ?? str(values["activityLevel"]),
     },
     simulated: false,
     witness: {
       witnessId,
       actionHash,
-      advisoryBand: toAdvisoryBand(e["advisoryBand"] ?? sp["advisoryBand"]),
-      keyId: str(e["keyId"]),
+      advisoryBand: witnessBand(e, sp),
+      keyId: str(e["keyId"]) ?? str(receipt["keyId"]),
       signature,
       signed: signature !== null,
-      protonFlux: num(sp["protonFlux"]) ?? num(values["protonFlux"]),
-      imfBz: num(sp["imfBz"]) ?? num(values["imfBz"]),
-      bzSource: str(sp["bzSource"]) ?? str(values["bzSource"]),
+      protonFlux: solarNum(values["protonFlux"], sp["protonFlux"], e["protonFlux"]),
+      imfBz: solarNum(values["imfBz"], sp["imfBz"], e["imfBz"]),
+      bzSource: str(sp["bzSource"]) ?? str(e["bzSource"]) ?? str(values["bzSource"]),
     },
   };
 }

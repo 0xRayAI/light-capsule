@@ -138,6 +138,128 @@ describe("witness history parsing", () => {
     expect(witnessSignatureLabel(row?.witness)).toBe("Signed witness · witness-key-1");
     expect(witnessObservedLabel(row?.observedAt ?? null)).toMatch(/^NOAA /);
   });
+
+  it("reads a Phase 1 WitnessHistoryEntry, including nested receipt telemetry", () => {
+    const observedAt = "2026-12-18T20:57:30.000Z";
+    const telemetryWindow = "2026-12-18T20:55:00.000Z";
+    const evaluatedAtMs = Date.UTC(2026, 11, 18, 21, 4, 0);
+    const evaluatedAt = new Date(evaluatedAtMs).toISOString();
+    const disclosure =
+      "Telemetry is an operator-attested TLS observation of NOAA SWPC. NOAA SWPC feeds are unsigned TLS. This receipt records that observation and does not claim safety authority.";
+    // Shape of WitnessHistoryEntry in htafolla/chrono-warp-drive mcp/lib/witnessSolar.ts.
+    const entry = {
+      kind: "witness",
+      proposal: "hold the flare window open",
+      timestamp: evaluatedAt,
+      evaluatedAtMs,
+      witnessId: "wtn_11111111-2222-4333-8444-555555555555",
+      actionHash: "abc123deadbeef",
+      telemetryWindow,
+      solarStabilityBand: "MODERATE",
+      snapshotHash: "feedcafefeedcafe",
+      trustDisclosure: disclosure,
+      keyId: "witness-key-1",
+      signature: "ed25519-signature-bytes",
+      persisted: true,
+      receipt: {
+        schema: "witness-receipt-v1",
+        kind: "witness",
+        witnessId: "wtn_11111111-2222-4333-8444-555555555555",
+        evaluatedAtMs,
+        evaluatedAt,
+        canonicalAction: "hold the flare window open",
+        actionHash: "abc123deadbeef",
+        telemetryWindow,
+        solarStabilityBand: "MODERATE",
+        solarProvenance: {
+          snapshotHash: "feedcafefeedcafe",
+          source: "NOAA_SWPC",
+          transport: "operator-attested-tls",
+          signedBySource: false,
+          telemetryWindow,
+          observedAt,
+          bzSource: "https://services.swpc.noaa.gov/json/rtsw/rtsw_mag_1m.json",
+          bzObservedAt: "2026-12-18T20:56:00.000Z",
+          values: {
+            kpIndex: 4,
+            flareClass: "C",
+            xrayFlux: 2.5e-6,
+            xrayShort: 1.1e-7,
+            protonFlux: 12.5,
+            imfBz: -6.2,
+          },
+        },
+        trust: {
+          kind: "operator-attested-tls-observation",
+          source: "NOAA_SWPC",
+          signedFeed: false,
+          safetyAuthority: false,
+          disclosure,
+        },
+        keyId: "witness-key-1",
+        alg: "EdDSA",
+      },
+    };
+
+    const row = parseWitnessHistory({ entries: [entry] })[0];
+    expect(row?.kind).toBe("witness");
+    expect(row?.key).toBe("witness:wtn_11111111-2222-4333-8444-555555555555");
+    expect(row?.verdict).toBe("UNKNOWN");
+    expect(row?.witness?.advisoryBand).toBe("MODERATE");
+    expect(row?.evaluatedAtMs).toBe(evaluatedAtMs);
+    expect(row?.time).toBe(evaluatedAtMs);
+    expect(row?.observedAt).toBe(Date.parse(observedAt));
+    expect(row?.observedAt).not.toBe(Date.parse(telemetryWindow));
+    expect(row?.witness?.keyId).toBe("witness-key-1");
+    expect(row?.witness?.signature).toBe("ed25519-signature-bytes");
+    expect(row?.witness?.signed).toBe(true);
+    expect(row?.witness?.actionHash).toBe("abc123deadbeef");
+    expect(row?.solar.xrayLong).toBe(2.5e-6);
+    expect(row?.solar.xrayShort).toBe(1.1e-7);
+    expect(row?.solar.kp).toBe(4);
+    expect(row?.witness?.protonFlux).toBe(12.5);
+    expect(row?.witness?.imfBz).toBe(-6.2);
+    expect(row?.witness?.bzSource).toBe(
+      "https://services.swpc.noaa.gov/json/rtsw/rtsw_mag_1m.json",
+    );
+    expect(row?.proposal).toBe("hold the flare window open");
+
+    const nestedOnly = normalizeWitness({
+      receipt: {
+        witnessId: "wtn_receipt_only",
+        evaluatedAtMs,
+        actionHash: "hash-from-receipt",
+        telemetryWindow,
+        solarStabilityBand: "ACTIVE",
+        keyId: "key-from-receipt",
+        signature: "sig-from-receipt",
+        solarProvenance: {
+          observedAt,
+          bzSource: "DSCOVR",
+          values: {
+            kpIndex: 5,
+            xrayFlux: 3e-6,
+            xrayShort: 2e-8,
+            protonFlux: 20,
+            imfBz: -8,
+          },
+        },
+      },
+    });
+    expect(nestedOnly?.key).toBe("witness:wtn_receipt_only");
+    expect(nestedOnly?.evaluatedAtMs).toBe(evaluatedAtMs);
+    expect(nestedOnly?.witness?.advisoryBand).toBe("ACTIVE");
+    expect(nestedOnly?.witness?.keyId).toBe("key-from-receipt");
+    expect(nestedOnly?.witness?.signature).toBe("sig-from-receipt");
+    expect(nestedOnly?.witness?.actionHash).toBe("hash-from-receipt");
+    expect(nestedOnly?.observedAt).toBe(Date.parse(observedAt));
+    expect(nestedOnly?.solar.kp).toBe(5);
+    expect(nestedOnly?.solar.xrayLong).toBe(3e-6);
+    expect(nestedOnly?.solar.xrayShort).toBe(2e-8);
+    expect(nestedOnly?.witness?.protonFlux).toBe(20);
+    expect(nestedOnly?.witness?.imfBz).toBe(-8);
+    expect(nestedOnly?.witness?.bzSource).toBe("DSCOVR");
+  });
 });
 
 describe("witness fetch", () => {
