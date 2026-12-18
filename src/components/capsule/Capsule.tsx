@@ -453,7 +453,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
         ref={canvasRef}
         className="fixed inset-0 block h-full w-full"
         role="img"
-        aria-label="Sun beams stream toward you in colours representing available X-ray readings and Dynamo's spectral index. Separate evaluation bursts carry their verdict colour. Vortexes fly out as spinning funnels: passed ones bright blue, rejected ones dim and red-edged. No decorative pinwheels or screen-wide flashes."
+        aria-label="Sun beams stream toward you in colours representing available X-ray readings and Dynamo's spectral index. Separate evaluation bursts carry their verdict colour. Vortexes fly out as spinning funnels: passed ones bright blue, ones that need revision muted lavender, rejected ones dim and red-edged. No decorative pinwheels or screen-wide flashes."
       />
 
       <div className="observatory-grid" aria-hidden="true" />
