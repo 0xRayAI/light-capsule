@@ -119,9 +119,8 @@ export function EvaluationsPanel({
           {sessionNew > 0 ? (
             <span className="text-foreground">{sessionNew} new since you arrived. </span>
           ) : null}
-          Each replay pass starts from the history before it and counts up with the live stream. The
-          numbers do not go past the loaded evaluations. A live evaluation raises that total when it
-          plays.
+          The numbers follow the evaluations still loaded. A live evaluation raises that total when
+          it plays, and replaying the latest capsules does not pull the totals backwards.
         </p>
         {onAir ? (
           <div

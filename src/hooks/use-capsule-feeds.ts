@@ -21,7 +21,11 @@ async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
   return res.json();
 }
 
-/** Dynamo's public evaluation history. Polls only while the tab is visible. */
+/**
+ * Dynamo's public evaluation history. Polls only while the tab is visible.
+ * Structural sharing keeps the same `data` array when a refetch changes nothing.
+ * A completed poll is `dataUpdatedAt`, which moves even when that array does not.
+ */
 export function useDynamoHistory(enabled: boolean) {
   return useQuery({
     queryKey: ["capsule", "dynamo-history"],
