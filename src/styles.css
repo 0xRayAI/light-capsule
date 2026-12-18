@@ -303,3 +303,8 @@
   .observatory-intro h2 { font-size: 24px; }
   .calm-note { display: none; }
 }
+/* Proof badges and links sit under the observatory intro, clear of the Sun and the side panels. */
+.proof-badges { top: 250px; left: 300px; right: 350px; justify-content: center; }
+@media (max-height: 700px) {
+  .proof-badges { top: 200px; }
+}

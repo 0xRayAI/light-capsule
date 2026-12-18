@@ -19,6 +19,8 @@ export interface SolarValues {
   activity: string | null;
 }
 
+import { parseMoral, type MoralOverlay } from "./types.ts";
+
 export interface Evaluation {
   key: string;
   id: string;
@@ -43,6 +45,8 @@ export interface Evaluation {
   lightSeconds: number;
   solar: SolarValues;
   simulated: boolean;
+  /** Trinitarium moral overlay and engine metadata. Absent on simulated rows. */
+  moral?: MoralOverlay;
 }
 
 type Rec = Record<string, unknown>;
@@ -125,6 +129,7 @@ export function normalizeEntry(raw: unknown): Evaluation {
       activity: str(v["activityLevel"]) ?? str(sc["solarActivityLevel"]),
     },
     simulated: false,
+    moral: parseMoral(r),
   };
 }
 

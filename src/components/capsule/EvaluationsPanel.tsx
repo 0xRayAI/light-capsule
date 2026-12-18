@@ -11,6 +11,7 @@ import {
 } from "@/lib/capsule/feed";
 import { cn } from "@/lib/utils";
 
+import { MoralSummary } from "./MoralOverlay";
 import { VerdictBadge } from "./verdict";
 
 export const FILTERS = ["all", "pass", "revise", "reject", "vortex"] as const;
@@ -146,6 +147,7 @@ export function EvaluationsPanel({
             <p className="mt-1.5 line-clamp-1 text-[13px] text-foreground/90">
               {onAir.proposal || "Untitled proposal"}
             </p>
+            <MoralSummary evaluation={onAir} />
           </div>
         ) : null}
       </div>
