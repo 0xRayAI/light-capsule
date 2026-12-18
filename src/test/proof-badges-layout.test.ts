@@ -6,68 +6,72 @@ import { describe, expect, it } from "vitest";
 const css = readFileSync(path.resolve(__dirname, "../styles.css"), "utf8");
 const capsule = readFileSync(path.resolve(__dirname, "../components/capsule/Capsule.tsx"), "utf8");
 
-/** Declarations of `selector` inside the block that starts at `scope` (whole file when omitted). */
-function rule(selector: string, scope?: string, after?: string): Record<string, string> {
-  const from = scope ? css.indexOf(scope) : 0;
-  expect(from).toBeGreaterThanOrEqual(0);
-  const start = scope
-    ? css.indexOf(selector + " {", from)
-    : css.indexOf(selector + " {", after ? css.indexOf(after) : 0);
-  expect(start).toBeGreaterThanOrEqual(0);
-  const body = css.slice(start + selector.length + 2, css.indexOf("}", start));
-  return Object.fromEntries(
-    body
-      .split(";")
-      .map((d) => d.trim())
-      .filter(Boolean)
-      .map((d) => {
-        const i = d.indexOf(":");
-        return [d.slice(0, i).trim(), d.slice(i + 1).trim()];
-      }),
-  );
+function block(selector: string, after: string): string {
+  const from = css.indexOf(after);
+  expect(from, after).toBeGreaterThanOrEqual(0);
+  const start = css.indexOf(selector + " {", from);
+  expect(start, selector + " after " + after).toBeGreaterThanOrEqual(0);
+  return css.slice(start, css.indexOf("}", start));
 }
 
-describe("proof badges stay centred", () => {
-  it("shows the badges from lg (1024px), including the 1024-1099px band", () => {
-    expect(capsule).toContain('className="proof-badges absolute z-10 hidden lg:flex"');
-  });
-
-  it("centres the badges between the side panels at 1100px and wider", () => {
-    const base = rule(
-      ".proof-badges",
-      undefined,
-      "/* Proof badges and links sit under the observatory intro",
+describe("proof badges follow the intro at every viewport", () => {
+  it("renders the badges inside the click-through intro, under the h2, and only once", () => {
+    const start = capsule.indexOf(
+      '<div className="observatory-intro pointer-events-none absolute z-10">',
     );
-    expect(base["justify-content"]).toBe("center");
-    expect(rule(".observatory-intro")["left"]).toBe(base["left"]);
-    expect(rule(".observatory-intro")["right"]).toBe(base["right"]);
+    const body = capsule.slice(start, capsule.indexOf("</div>", start));
+    expect(body).toContain("<ProofBadges");
+    expect(body.indexOf("<ProofBadges")).toBeGreaterThan(body.indexOf("</h2>"));
+    expect(capsule.match(/<ProofBadges/g)).toHaveLength(1);
+    expect(capsule).toContain('className="observatory-intro pointer-events-none absolute z-10"');
   });
 
-  it("declares the base rule before the breakpoint overrides, so they win the cascade", () => {
-    const offsets = [...css.matchAll(/\.proof-badges \{/g)].map((m) => m.index);
-    expect(offsets).toHaveLength(3);
-    const [base, band, short] = offsets as [number, number, number];
-    const bandMedia = css.indexOf("@media (max-width: 1099px)");
-    // Base rule sits before the 1099px band override.
-    expect(base).toBeLessThan(bandMedia);
-    expect(bandMedia).toBeLessThan(band);
-    // The short-viewport override only changes top, and follows the base rule.
-    expect(short).toBeGreaterThan(base);
-    expect(css.slice(short, css.indexOf("}", short))).not.toMatch(/left|right/);
-    // No later rule re-declares left or right for the badges.
-    for (const at of offsets.slice(1)) {
-      if (at === short) continue;
-      expect(at).toBe(band);
-    }
+  it("keeps the badges visible on every viewport, including below 1024px", () => {
+    expect(capsule).toContain('className="proof-badges mt-3 justify-center" />');
+    expect(capsule).not.toMatch(/<ProofBadges[^>]*hidden/);
+    expect(capsule).not.toMatch(/<ProofBadges[^>]*lg:/);
+    expect(capsule).not.toMatch(/<ProofBadges[^>]*absolute/);
   });
 
-  it("matches the centred intro in the 1024-1099px band where the side panels are hidden", () => {
+  it("keeps the intro click-through while the badge links stay clickable", () => {
+    const parent = capsule.slice(
+      capsule.indexOf("observatory-intro"),
+      capsule.indexOf(">", capsule.indexOf("observatory-intro")),
+    );
+    expect(parent).toContain("pointer-events-none");
+    const badges = readFileSync(
+      path.resolve(__dirname, "../components/capsule/ProofBadges.tsx"),
+      "utf8",
+    );
+    expect(badges).toContain("pointer-events-auto");
+  });
+
+  it("places the badges in flow under the heading, not at a fixed top or left", () => {
+    const badges = block(".proof-badges", "clear of the Sun, SOL / 01");
+    expect(badges).not.toMatch(/(?:^|[;{\\s])(top|left|right)\\s*:/);
+    expect(badges).toContain("justify-content: center");
+    expect(badges).toContain("margin-top: clamp(");
+    expect(
+      css.indexOf(".proof-badges {", css.indexOf("clear of the Sun, SOL / 01")),
+    ).toBeGreaterThan(css.indexOf(".observatory-intro {"));
+  });
+
+  it("keeps the guide anchor and the 1024-1099px centring unchanged", () => {
+    const guide = block(".orbital-guide", ".orbital-guide { position");
+    expect(guide).toContain("left: 48%");
+    expect(guide).toContain("top: 49%");
     const band = "@media (max-width: 1099px)";
-    const badges = rule(".proof-badges", band);
-    const intro = rule(".observatory-intro", band);
-    expect(badges["left"]).toBe("24px");
-    expect(badges["right"]).toBe("24px");
-    expect(badges["left"]).toBe(intro["left"]);
-    expect(badges["right"]).toBe(intro["right"]);
+    expect(block(".orbital-guide", band)).toContain("left: 50%");
+    expect(block(".observatory-intro", band)).toContain("left: 24px");
+    expect(block(".observatory-intro", band)).toContain("right: 24px");
+  });
+
+  it("keeps the intro below the header and the guide position unmoved on short screens", () => {
+    const short = "@media (max-height: 700px)";
+    expect(block(".observatory-intro", short)).toContain("top: 94px");
+    expect(block(".observatory-intro", ".observatory-grid")).toContain("top: 98px");
+    expect(block(".observatory-intro", "@media (max-width: 639px)")).toContain("top: 88px");
+    expect([...css.matchAll(/\.proof-badges \{/g)]).toHaveLength(2);
+    expect(css).not.toMatch(/\.proof-badges \{[^}]*(?<![-a-z])(?:top|left|right)\s*:/);
   });
 });
