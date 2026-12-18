@@ -15,12 +15,15 @@ vi.mock("@/hooks/use-capsule-feeds", () => ({
   useDynamoHistory: () => ({
     data: feeds.history,
     dataUpdatedAt: feeds.dataUpdatedAt,
+    isFetched: feeds.dataUpdatedAt > 0,
     isError: false,
     isLoading: !feeds.history,
   }),
   useWitnessHistory: () => ({
     data: feeds.witnesses,
     dataUpdatedAt: feeds.witnessUpdatedAt,
+    // The playback tests model a witness feed that has already settled empty.
+    isFetched: true,
     isError: false,
     isLoading: false,
   }),

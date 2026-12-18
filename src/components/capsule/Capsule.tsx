@@ -133,6 +133,10 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const [showingLive, setShowingLive] = useState(false);
   const [pendingLive, setPendingLive] = useState<Evaluation[]>([]);
   const seen = useRef(new Set<string>());
+  /** First settled `/history` is the governance baseline, not a live arrival. */
+  const historyBaselined = useRef(false);
+  /** First settled `/witness_history`, including an empty fallback, is not live. */
+  const witnessBaselined = useRef(false);
   const liveQueue = useRef<Evaluation[]>([]);
   const holdLive = useRef(false);
   const nudge = useRef<(() => void) | null>(null);
@@ -150,6 +154,20 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   );
   const replayRun = useMemo(() => replaySinceLast(evaluations), [evaluations]);
   const replayReady = replayRun.length > 0;
+  // Seed each feed's first settled payload before totals or `takeNew` read `seen`.
+  // Otherwise `/history` resolving first makes a later first `/witness_history`
+  // look like new live bursts, and the reverse would do the same to governance.
+  // `isFetched` covers a 404 or other graceful empty fallback, which must settle.
+  const historySettled = Boolean(history.data) && (history.isFetched || historyUpdatedAt > 0);
+  const witnessSettled = witnesses.isFetched || witnessUpdatedAt > 0;
+  if (!demo && historySettled && history.data && !historyBaselined.current) {
+    for (const row of history.data) seen.current.add(row.key);
+    historyBaselined.current = true;
+  }
+  if (!demo && witnessSettled && !witnessBaselined.current) {
+    for (const row of witnesses.data ?? []) seen.current.add(row.key);
+    witnessBaselined.current = true;
+  }
   const demoSummary = useMemo(() => summarize(demoEvals), [demoEvals]);
   const summary = useMemo(() => {
     if (demo) return demoSummary;
@@ -324,13 +342,8 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   }, []);
 
   useEffect(() => {
-    if (demo || !history.data) return;
-    const data = evaluations;
-    if (seen.current.size === 0) {
-      for (const e of data) seen.current.add(e.key);
-      return;
-    }
-    const fresh = takeNew(data, seen.current);
+    if (demo || !history.data || !historyBaselined.current || !witnessBaselined.current) return;
+    const fresh = takeNew(evaluations, seen.current);
     if (fresh.length) {
       liveQueue.current = mergeLiveQueue(liveQueue.current, fresh);
       setPendingLive([...liveQueue.current]);
@@ -339,7 +352,16 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
     }
     holdLive.current = liveHoldAfterPoll(fresh.length, liveQueue.current.length);
     if (fresh.length) nudge.current?.();
-  }, [demo, evaluations, history.data, historyUpdatedAt, witnessUpdatedAt]);
+  }, [
+    demo,
+    evaluations,
+    history.data,
+    history.isFetched,
+    historyUpdatedAt,
+    witnesses.data,
+    witnesses.isFetched,
+    witnessUpdatedAt,
+  ]);
 
   const demoCount = useRef(0);
   useEffect(() => {
