@@ -3,7 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { countUpTotals, summarize, type Summary } from "@/lib/capsule/feed";
 
 const sameCounts = (a: Summary, b: Summary) =>
-  a.total === b.total && a.pass === b.pass && a.revise === b.revise && a.reject === b.reject && a.vortex === b.vortex;
+  a.total === b.total &&
+  a.pass === b.pass &&
+  a.revise === b.revise &&
+  a.reject === b.reject &&
+  a.vortex === b.vortex &&
+  a.witness === b.witness;
 
 /** Share one animated total across desktop stats, the phone dock, the phone sheet, and the filter chips. */
 export function useCountUpTotals(target: Summary, paused: boolean): Summary {

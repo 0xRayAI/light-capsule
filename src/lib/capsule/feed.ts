@@ -1,6 +1,8 @@
 // Pure parsing + rules for the Dynamo and NOAA feeds. No browser APIs here so it stays testable.
 
-export const DYNAMO_HISTORY_URL = "https://mcp-production-80e2.up.railway.app/history";
+export const DYNAMO_ORIGIN = "https://mcp-production-80e2.up.railway.app";
+export const DYNAMO_HISTORY_URL = `${DYNAMO_ORIGIN}/history`;
+export const DYNAMO_WITNESS_HISTORY_URL = `${DYNAMO_ORIGIN}/witness_history`;
 export const NOAA_XRAY_URL = "https://services.swpc.noaa.gov/json/goes/primary/xrays-6-hour.json";
 export const NOAA_KP_URL = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json";
 
@@ -10,6 +12,25 @@ export const VORTEX_THRESHOLD = 0.75;
 export const LIGHT_SECONDS = 499;
 
 export type Verdict = "PASS" | "NEEDS_REVISION" | "REJECT" | "UNKNOWN";
+
+/** Governance is a verdict. A witness is a signed solar observation, not a gate. */
+export type FeedKind = "governance" | "witness";
+
+/** Smooth physical solar band on a witness receipt. Not a PASS / REJECT verdict. */
+export type AdvisoryBand = "QUIET" | "MODERATE" | "ACTIVE" | "STORM";
+
+export interface WitnessReceipt {
+  witnessId: string | null;
+  actionHash: string | null;
+  advisoryBand: AdvisoryBand | null;
+  keyId: string | null;
+  /** Ed25519 signature bytes or encoding, when the receipt carried one. */
+  signature: string | null;
+  signed: boolean;
+  protonFlux: number | null;
+  imfBz: number | null;
+  bzSource: string | null;
+}
 
 export interface SolarValues {
   xrayLong: number | null;
@@ -45,8 +66,17 @@ export interface Evaluation {
   lightSeconds: number;
   solar: SolarValues;
   simulated: boolean;
-  /** Trinitarium moral overlay and engine metadata. Absent on simulated rows. */
+  /** Trinitarium moral overlay and engine metadata. Absent on simulated rows and witnesses. */
   moral?: MoralOverlay;
+  kind: FeedKind;
+  /**
+   * Absolute instant used for order, `takeNew`, and the panels.
+   * Governance copies `response.evaluatedAtMs`. A witness copies `witnessedAt`,
+   * then `observedAt`, then `timestamp` (zone-less clocks are UTC).
+   */
+  evaluatedAtMs: number;
+  /** Present only when `kind` is `"witness"`. */
+  witness?: WitnessReceipt;
 }
 
 type Rec = Record<string, unknown>;
@@ -98,11 +128,14 @@ export function normalizeEntry(raw: unknown): Evaluation {
   const tdf = tdfRaw == null ? null : String(tdfRaw);
   const id = hash ? hash.slice(0, 8) : tdf ? `t${tdf.slice(-7)}` : hashKey(key);
   const va = num(r["vortexAlignment"]) ?? 0;
+  const time = num(r["evaluatedAtMs"]) ?? parseInstant(e["timestamp"]) ?? Date.now();
   return {
     key,
     id,
     proposal,
-    time: num(r["evaluatedAtMs"]) ?? parseInstant(e["timestamp"]) ?? Date.now(),
+    time,
+    evaluatedAtMs: time,
+    kind: "governance",
     verdict,
     isProof: verdict === "PASS",
     vortexAlignment: va,
@@ -146,6 +179,189 @@ export function parseHistory(json: unknown): Evaluation[] {
     out.push(ev);
   }
   return out.sort((a, b) => b.time - a.time);
+}
+
+const ADVISORY_BANDS: readonly AdvisoryBand[] = ["QUIET", "MODERATE", "ACTIVE", "STORM"];
+
+export function toAdvisoryBand(v: unknown): AdvisoryBand | null {
+  const s = String(v ?? "")
+    .trim()
+    .toUpperCase();
+  return ADVISORY_BANDS.includes(s as AdvisoryBand) ? (s as AdvisoryBand) : null;
+}
+
+export function isWitness(e: Evaluation): boolean {
+  return e.kind === "witness";
+}
+
+function textOf(v: unknown): string | null {
+  const direct = str(v)?.trim() ?? null;
+  if (direct) return direct;
+  const o = rec(v);
+  return str(o["summary"]) ?? str(o["text"]) ?? str(o["title"]) ?? str(o["proposal"]);
+}
+
+function windowInstant(v: unknown): number | null {
+  const direct = parseInstant(v);
+  if (direct !== null) return direct;
+  const o = rec(v);
+  return (
+    parseInstant(o["observedAt"]) ??
+    parseInstant(o["end"]) ??
+    parseInstant(o["witnessedAt"]) ??
+    parseInstant(o["start"]) ??
+    num(o["observedAtMs"])
+  );
+}
+
+/**
+ * Instant of a witness receipt.
+ * `witnessedAt`, then top-level `observedAt`, then `timestamp`. A clock with no
+ * zone is UTC, same as governance. Later fields fill in only when those are absent.
+ */
+export function witnessEvaluatedAtMs(raw: unknown): number | null {
+  const e = rec(raw);
+  const sp = rec(e["solarProvenance"]);
+  return (
+    parseInstant(e["witnessedAt"]) ??
+    parseInstant(e["observedAt"]) ??
+    parseInstant(e["timestamp"]) ??
+    num(e["evaluatedAtMs"]) ??
+    parseInstant(sp["observedAt"]) ??
+    windowInstant(e["telemetryWindow"])
+  );
+}
+
+function witnessStableId(e: Rec): string | null {
+  return str(e["witnessId"]) ?? str(e["actionHash"]) ?? str(e["signature"]);
+}
+
+/** One signed witness observation. Rows with no stable id are dropped, not invented. */
+export function normalizeWitness(raw: unknown): Evaluation | null {
+  const e = rec(raw);
+  const stableId = witnessStableId(e);
+  if (!stableId) return null;
+  const sp = rec(e["solarProvenance"]);
+  const values = rec(sp["values"]);
+  const time = witnessEvaluatedAtMs(e) ?? 0;
+  const signature = str(e["signature"]);
+  const witnessId = str(e["witnessId"]);
+  const actionHash = str(e["actionHash"]);
+  const observedAt =
+    parseInstant(sp["observedAt"]) ??
+    parseInstant(e["observedAt"]) ??
+    windowInstant(e["telemetryWindow"]);
+  return {
+    key: `witness:${stableId}`,
+    id: (witnessId ?? actionHash ?? stableId).slice(0, 12),
+    proposal: textOf(e["action"]) ?? textOf(e["proposal"]) ?? "",
+    time,
+    evaluatedAtMs: time,
+    kind: "witness",
+    verdict: "UNKNOWN",
+    isProof: false,
+    vortexAlignment: 0,
+    isVortex: false,
+    confidence: null,
+    composite: null,
+    resonance: null,
+    message: null,
+    reason: null,
+    tdf: null,
+    hash: null,
+    pin: null,
+    observedAt,
+    emittedAt: parseInstant(sp["emissionTime"]),
+    lightSeconds: num(sp["lightTimeSeconds"]) ?? LIGHT_SECONDS,
+    solar: {
+      xrayLong:
+        num(sp["xrayFlux"]) ??
+        num(sp["xrayLong"]) ??
+        num(values["xrayFlux"]) ??
+        num(values["xrayLong"]),
+      xrayShort: num(sp["xrayShort"]) ?? num(values["xrayShort"]),
+      kp: num(sp["kpIndex"]) ?? num(sp["kp"]) ?? num(values["kpIndex"]) ?? num(values["kp"]),
+      spectralIndex: num(sp["spectralIndex"]) ?? num(values["spectralIndex"]),
+      activity: str(sp["activityLevel"]) ?? str(values["activityLevel"]),
+    },
+    simulated: false,
+    witness: {
+      witnessId,
+      actionHash,
+      advisoryBand: toAdvisoryBand(e["advisoryBand"] ?? sp["advisoryBand"]),
+      keyId: str(e["keyId"]),
+      signature,
+      signed: signature !== null,
+      protonFlux: num(sp["protonFlux"]) ?? num(values["protonFlux"]),
+      imfBz: num(sp["imfBz"]) ?? num(values["imfBz"]),
+      bzSource: str(sp["bzSource"]) ?? str(values["bzSource"]),
+    },
+  };
+}
+
+function witnessHistoryList(json: unknown): unknown[] {
+  if (Array.isArray(json)) return json;
+  const o = rec(json);
+  if (Array.isArray(o["history"])) return o["history"];
+  if (Array.isArray(o["entries"])) return o["entries"];
+  if (Array.isArray(o["receipts"])) return o["receipts"];
+  return [];
+}
+
+/** Witness receipts, newest first. Unknown shapes and duplicate ids become nothing. */
+export function parseWitnessHistory(json: unknown): Evaluation[] {
+  const seen = new Set<string>();
+  const out: Evaluation[] = [];
+  for (const raw of witnessHistoryList(json)) {
+    const ev = normalizeWitness(raw);
+    if (!ev || seen.has(ev.key)) continue;
+    seen.add(ev.key);
+    out.push(ev);
+  }
+  return out.sort((a, b) => b.time - a.time);
+}
+
+/**
+ * Governance and witness rows in one newest-first stream.
+ * An empty witness list returns the governance array itself, so a quiet poll that
+ * keeps `history.data` keeps that reference. Witness keys are `witness:<id>` and
+ * cannot collide with a governance key.
+ */
+export function mergeFeeds(
+  governance: readonly Evaluation[],
+  witnesses: readonly Evaluation[],
+): Evaluation[] {
+  if (witnesses.length === 0) return governance as Evaluation[];
+  const seen = new Set<string>();
+  const out: Evaluation[] = [];
+  for (const e of governance) {
+    if (e.kind === "witness" || seen.has(e.key)) continue;
+    seen.add(e.key);
+    out.push(e);
+  }
+  for (const e of witnesses) {
+    if (e.kind !== "witness" || seen.has(e.key)) continue;
+    seen.add(e.key);
+    out.push(e);
+  }
+  return out.sort((a, b) => b.time - a.time);
+}
+
+/** Short status for a witness on the live stream. Bands are not verdicts. */
+export function witnessStreamLabel(e: Evaluation): string {
+  const band = e.witness?.advisoryBand ?? "WITNESS";
+  return e.witness?.signed ? `Witness ${band} · signed` : `Witness ${band}`;
+}
+
+/** "Signed witness" plus the signing key when the receipt has an Ed25519 signature. */
+export function witnessSignatureLabel(witness: WitnessReceipt | undefined): string {
+  if (!witness?.signed) return "Witness";
+  return witness.keyId ? `Signed witness · ${witness.keyId}` : "Signed witness";
+}
+
+/** NOAA observation clock for a witness card. */
+export function witnessObservedLabel(observedAt: number | null): string {
+  return observedAt === null ? "NOAA observed time unavailable" : `NOAA ${utcStamp(observedAt)}`;
 }
 
 /** Without upstream run IDs, a gap over ten minutes separates evaluation runs. */
@@ -259,18 +475,33 @@ export interface Summary {
   revise: number;
   reject: number;
   vortex: number;
+  /** Signed witness observations. They are not pass, revise, reject, or vortex. */
+  witness: number;
   from: number | null;
   to: number | null;
 }
 
 export function summarize(evals: readonly Evaluation[]): Summary {
-  const s: Summary = { total: 0, pass: 0, revise: 0, reject: 0, vortex: 0, from: null, to: null };
+  const s: Summary = {
+    total: 0,
+    pass: 0,
+    revise: 0,
+    reject: 0,
+    vortex: 0,
+    witness: 0,
+    from: null,
+    to: null,
+  };
   for (const e of evals) {
     s.total++;
-    if (e.verdict === "PASS") s.pass++;
-    else if (e.verdict === "REJECT") s.reject++;
-    else s.revise++;
-    if (e.isVortex) s.vortex++;
+    if (e.kind === "witness") {
+      s.witness++;
+    } else {
+      if (e.verdict === "PASS") s.pass++;
+      else if (e.verdict === "REJECT") s.reject++;
+      else s.revise++;
+      if (e.isVortex) s.vortex++;
+    }
     s.from = s.from === null ? e.time : Math.min(s.from, e.time);
     s.to = s.to === null ? e.time : Math.max(s.to, e.time);
   }
@@ -286,6 +517,7 @@ export function addNewTotals(base: Summary, fresh: readonly Evaluation[]): Summa
     revise: base.revise + added.revise,
     reject: base.reject + added.reject,
     vortex: base.vortex + added.vortex,
+    witness: base.witness + added.witness,
     from:
       base.from === null
         ? added.from
@@ -461,6 +693,7 @@ export function countUpTotals(start: Summary, target: Summary, fraction: number)
     revise: count(start.revise, target.revise),
     reject: count(start.reject, target.reject),
     vortex: count(start.vortex, target.vortex),
+    witness: count(start.witness, target.witness),
   };
 }
 
@@ -495,11 +728,12 @@ export interface PanelReadout {
     reject: number;
     vortex: number;
   };
-  /** Verdict segments. These add up to `evaluated`. Vortexes overlap them. */
+  /** Verdict segments plus witness observations. These add up to `evaluated`. Vortexes overlap the verdicts. */
   bar: {
     pass: number;
     revise: number;
     reject: number;
+    witness: number;
   };
 }
 
@@ -519,6 +753,7 @@ export function panelReadout(totals: Summary): PanelReadout {
       pass: totals.pass,
       revise: totals.revise,
       reject: totals.reject,
+      witness: totals.witness,
     },
   };
 }

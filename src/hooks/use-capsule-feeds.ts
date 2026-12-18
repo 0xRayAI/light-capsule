@@ -2,11 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 
 import {
   DYNAMO_HISTORY_URL,
+  DYNAMO_WITNESS_HISTORY_URL,
   NOAA_KP_URL,
   NOAA_XRAY_URL,
   parseHistory,
   parseKp,
+  parseWitnessHistory,
   parseXray,
+  type Evaluation,
 } from "@/lib/capsule/feed";
 
 export const HISTORY_INTERVAL_MS = 15_000;
@@ -19,6 +22,25 @@ async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
   });
   if (!res.ok) throw new Error(`Feed answered ${res.status}`);
   return res.json();
+}
+
+/**
+ * Witness receipts from the same Dynamo origin as `/history`.
+ * A 404, a 5xx, a bad body, or a network failure is an empty list. The throw is
+ * only an abort of this query, so a missing witness feed cannot fail `/history`.
+ */
+export async function fetchWitnessHistory(signal: AbortSignal): Promise<Evaluation[]> {
+  try {
+    const res = await fetch(DYNAMO_WITNESS_HISTORY_URL, {
+      cache: "no-store",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+    });
+    if (!res.ok) return [];
+    return parseWitnessHistory(await res.json());
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return [];
+  }
 }
 
 /**
@@ -35,6 +57,20 @@ export function useDynamoHistory(enabled: boolean) {
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     retry: 1,
+    staleTime: HISTORY_INTERVAL_MS,
+  });
+}
+
+/** Signed witness receipts. Same cadence as `/history`, and silent when the route is absent. */
+export function useWitnessHistory(enabled: boolean) {
+  return useQuery({
+    queryKey: ["capsule", "witness-history"],
+    queryFn: ({ signal }) => fetchWitnessHistory(signal),
+    enabled,
+    refetchInterval: HISTORY_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    retry: false,
     staleTime: HISTORY_INTERVAL_MS,
   });
 }

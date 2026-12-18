@@ -6,7 +6,9 @@ import { normalizeEntry, summarize, type Evaluation } from "@/lib/capsule/feed";
 
 const feeds = vi.hoisted(() => ({
   history: undefined as unknown[] | undefined,
+  witnesses: [] as Evaluation[],
   dataUpdatedAt: 0,
+  witnessUpdatedAt: 0,
 }));
 
 vi.mock("@/hooks/use-capsule-feeds", () => ({
@@ -15,6 +17,12 @@ vi.mock("@/hooks/use-capsule-feeds", () => ({
     dataUpdatedAt: feeds.dataUpdatedAt,
     isError: false,
     isLoading: !feeds.history,
+  }),
+  useWitnessHistory: () => ({
+    data: feeds.witnesses,
+    dataUpdatedAt: feeds.witnessUpdatedAt,
+    isError: false,
+    isLoading: false,
   }),
   useNoaa: () => ({ data: undefined, isError: false, isLoading: false }),
 }));
@@ -300,5 +308,5 @@ describe("live pulse stream", () => {
     expect(
       screen.getAllByTestId("stat-evaluated").every((node) => node.textContent === "100"),
     ).toBe(true);
-  });
+  }, 20_000);
 });

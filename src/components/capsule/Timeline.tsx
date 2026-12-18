@@ -1,4 +1,10 @@
-import { utcStamp, utcTime, type Evaluation, type Verdict } from "@/lib/capsule/feed";
+import {
+  utcStamp,
+  utcTime,
+  witnessSignatureLabel,
+  type Evaluation,
+  type Verdict,
+} from "@/lib/capsule/feed";
 import { cn } from "@/lib/utils";
 
 import { VERDICT_META } from "./verdict";
@@ -32,27 +38,44 @@ export function Timeline({ evaluations, activeKey, now, onSelect }: Props) {
       </div>
       <div className="relative h-12">
         {[0, 1, 2].map((i) => (
-          <span key={i} className="absolute inset-x-0 h-px bg-border" style={{ top: `${i * 16 + 8}px` }} />
+          <span
+            key={i}
+            className="absolute inset-x-0 h-px bg-border"
+            style={{ top: `${i * 16 + 8}px` }}
+          />
         ))}
         {evaluations.map((e) => {
           const active = e.key === activeKey;
+          const witness = e.kind === "witness";
           return (
             <button
               key={e.key}
               type="button"
               tabIndex={-1}
-              title={`${utcStamp(e.time)} · ${VERDICT_META[e.verdict].label}${e.isVortex ? " · vortex" : ""}`}
+              title={
+                witness
+                  ? `${utcStamp(e.time)} · ${e.witness?.advisoryBand ?? "WITNESS"} · ${witnessSignatureLabel(e.witness)}`
+                  : `${utcStamp(e.time)} · ${VERDICT_META[e.verdict].label}${e.isVortex ? " · vortex" : ""}`
+              }
               onClick={() => onSelect(e)}
-              style={{ left: `${((e.time - from) / span) * 100}%`, top: `${LANE[e.verdict] * 16 + 8}px` }}
+              style={{
+                left: `${((e.time - from) / span) * 100}%`,
+                top: witness ? "calc(100% - 2px)" : `${LANE[e.verdict] * 16 + 8}px`,
+              }}
               className="absolute -ml-2 -mt-2 flex size-4 items-center justify-center"
             >
               {active ? <span key={e.key} className="replay-ring" /> : null}
               <span
                 className={cn(
-                  "block rounded-full transition-transform",
-                  VERDICT_META[e.verdict].dot,
-                  e.isVortex && "ring-1 ring-vortex ring-offset-1 ring-offset-background",
-                  active ? "size-3 scale-125 shadow-(--glow-sun)" : "size-1.5 opacity-80 hover:scale-150 hover:opacity-100",
+                  "block transition-transform",
+                  witness ? "rounded-[1px] bg-witness" : "rounded-full",
+                  !witness && VERDICT_META[e.verdict].dot,
+                  !witness &&
+                    e.isVortex &&
+                    "ring-1 ring-vortex ring-offset-1 ring-offset-background",
+                  active
+                    ? "size-3 scale-125 shadow-(--glow-sun)"
+                    : "size-1.5 opacity-80 hover:scale-150 hover:opacity-100",
                 )}
               />
             </button>
@@ -64,7 +87,11 @@ export function Timeline({ evaluations, activeKey, now, onSelect }: Props) {
         {hours
           .filter((_, i) => i % step === 0)
           .map((h) => (
-            <span key={h} className="absolute -translate-x-1/2" style={{ left: `${((h - from) / span) * 100}%` }}>
+            <span
+              key={h}
+              className="absolute -translate-x-1/2"
+              style={{ left: `${((h - from) / span) * 100}%` }}
+            >
               {utcTime(h, false)}
             </span>
           ))}
