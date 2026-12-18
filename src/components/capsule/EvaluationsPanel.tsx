@@ -67,7 +67,11 @@ export function EvaluationsPanel({
   const shown = evaluations.filter((e) => matchesFilter(e, filter));
   const readout = panelReadout(totals);
   const pct = (n: number) => (readout.evaluated ? `${(n / readout.evaluated) * 100}%` : "0%");
-  const windowText = totals.from !== null ? `last ${formatDuration(now - totals.from)}` : "";
+  const oldest = evaluations.reduce<number | null>(
+    (min, e) => (min === null || e.time < min ? e.time : min),
+    null,
+  );
+  const windowText = oldest !== null ? `last ${formatDuration(now - oldest)}` : "";
 
   return (
     <section aria-labelledby="evals-title" className="flex min-h-0 flex-1 flex-col gap-4">
@@ -108,8 +112,9 @@ export function EvaluationsPanel({
           {sessionNew > 0 ? (
             <span className="text-foreground">{sessionNew} new since you arrived. </span>
           ) : null}
-          Counted from the start of this replay. Each evaluation adds one as it plays; a repeated
-          pass does not.
+          Each replay pass starts from the history before it and counts up with the live stream. The
+          numbers do not go past the loaded evaluations. A live evaluation raises that total when it
+          plays.
         </p>
         {onAir ? (
           <div

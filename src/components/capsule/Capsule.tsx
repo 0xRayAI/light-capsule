@@ -18,15 +18,16 @@ import {
   LIGHT_SECONDS,
   VORTEX_THRESHOLD,
   activityFromFlux,
-  applyFeedSnapshot,
-  countPlayed,
-  emptyPanelLedger,
   flareClass,
   formatDuration,
   panelReadout,
   replayPlayed,
   replaySinceLast,
+  seriesMark,
+  solarOnStream,
+  streamPanelTotals,
   summarize,
+  takeNew,
   utcDate,
   utcStamp,
   utcTime,
@@ -116,8 +117,8 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [sheet, setSheet] = useState<"sun" | "evals" | null>(null);
   const [streamed, setStreamed] = useState(0);
-  const [ledger, setLedger] = useState(emptyPanelLedger);
-  const ledgerRef = useRef(ledger);
+  const [showingLive, setShowingLive] = useState(false);
+  const [pendingLive, setPendingLive] = useState<Evaluation[]>([]);
 
   const evaluations = useMemo(
     () => (demo ? demoEvals : (history.data ?? [])),
@@ -127,29 +128,56 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const replayId = replayRun.map((e) => e.key).join("\n");
   const demoSummary = useMemo(() => summarize(demoEvals), [demoEvals]);
   const summary = useMemo(
-    () => (demo ? demoSummary : ledger.totals),
-    [demo, demoSummary, ledger.totals],
+    () =>
+      demo
+        ? demoSummary
+        : streamPanelTotals(evaluations, replayRun, streamed, pendingLive, showingLive),
+    [demo, demoSummary, evaluations, replayRun, streamed, pendingLive, showingLive],
   );
   const displayedTotals = useCountUpTotals(summary, paused);
   const readout = panelReadout(displayedTotals);
   const latest = evaluations[0];
   const lastProof = useMemo(() => evaluations.find((e) => e.isProof), [evaluations]);
+  const activeEval = active ? evaluations.find((e) => e.key === active.key) : undefined;
 
+  const liveSolar = useMemo(
+    () => ({
+      xrayLong: noaa.data?.long ?? latest?.solar.xrayLong ?? null,
+      xrayShort: noaa.data?.short ?? latest?.solar.xrayShort ?? null,
+      kp: noaa.data?.kp ?? latest?.solar.kp ?? null,
+      observedAt: noaa.data?.observedAt ?? null,
+    }),
+    [noaa.data, latest],
+  );
+  const onSun = paused ? null : (activeEval ?? null);
+  const streamSolar = useMemo(() => solarOnStream(onSun, liveSolar), [onSun, liveSolar]);
   const readings: SunReadings = useMemo(() => {
-    const n = noaa.data;
-    const d = latest?.solar;
-    const kp = n?.kp ?? d?.kp ?? null;
+    const series = noaa.data?.series ?? [];
+    const kp = streamSolar.kp;
     return {
-      xrayLong: n?.long ?? d?.xrayLong ?? null,
-      xrayShort: n?.short ?? d?.xrayShort ?? null,
+      xrayLong: streamSolar.xrayLong,
+      xrayShort: streamSolar.xrayShort,
       kp,
-      kpSource: kp === null ? null : n?.kp != null ? "NOAA" : "Dynamo",
-      spectralIndex: d?.spectralIndex ?? null,
-      observedAt: n?.observedAt ?? null,
-      series: n?.series ?? [],
-      noaa: noaa.isError ? "error" : n ? "ok" : "loading",
+      kpSource:
+        kp === null
+          ? null
+          : streamSolar.kpFromEvent
+            ? "event"
+            : noaa.data?.kp != null
+              ? "NOAA"
+              : "Dynamo",
+      spectralIndex: streamSolar.spectralIndex ?? latest?.solar.spectralIndex ?? null,
+      spectralFromEvent: streamSolar.spectralFromEvent,
+      xrayLongFromEvent: streamSolar.xrayLongFromEvent,
+      xrayShortFromEvent: streamSolar.xrayShortFromEvent,
+      activity: streamSolar.activity,
+      observedAt: streamSolar.observedAt,
+      series,
+      markAt: streamSolar.xrayLongFromEvent ? seriesMark(series, streamSolar.observedAt) : null,
+      noaa: noaa.isError ? "error" : noaa.data ? "ok" : "loading",
+      fromEvent: streamSolar.xrayLongFromEvent || streamSolar.spectralFromEvent,
     };
-  }, [noaa.data, noaa.isError, latest]);
+  }, [noaa.data, noaa.isError, latest, streamSolar]);
 
   // --- engine lifecycle ---
   useEffect(() => {
@@ -188,21 +216,22 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   }, [paused]);
 
   useEffect(() => {
-    if (readings.xrayLong === null) return;
+    // Beams stay on the live GOES reading. The event snapshot is the panel, not the continuous sun.
+    if (liveSolar.xrayLong === null) return;
     engineRef.current?.setSolar({
-      xrayLong: readings.xrayLong,
-      xrayShort: readings.xrayShort,
-      kp: readings.kp ?? 2,
-      spectralIndex: readings.spectralIndex,
-      activity: activityFromFlux(readings.xrayLong),
+      xrayLong: liveSolar.xrayLong,
+      xrayShort: liveSolar.xrayShort,
+      kp: liveSolar.kp ?? 2,
+      spectralIndex: latest?.solar.spectralIndex ?? null,
+      activity: activityFromFlux(liveSolar.xrayLong),
     });
-  }, [readings]);
+  }, [liveSolar, latest]);
 
   const sealsRef = useRef<Record<string, { seal: Seal; note: string }>>({});
   const [seals, setSeals] = useState(sealsRef.current);
   useEffect(() => {
     let stop = false;
-    const live = readings.xrayLong;
+    const live = liveSolar.xrayLong;
     void (async () => {
       const next: Record<string, { seal: Seal; note: string }> = {};
       for (const evaluation of evaluations) {
@@ -219,7 +248,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
     return () => {
       stop = true;
     };
-  }, [evaluations, readings.xrayLong]);
+  }, [evaluations, liveSolar.xrayLong]);
 
   // --- bursts: live, replay, demo ---
   const fire = useCallback((e: Evaluation, mode: Mode, index = 0, total = 0) => {
@@ -241,20 +270,18 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   useEffect(() => {
     const data = history.data;
     if (!data) return;
-    const applied = applyFeedSnapshot(
-      ledgerRef.current,
-      data,
-      replaySinceLast(data),
-      liveQueue.current,
-      seen.current,
-    );
-    if (applied.queued !== liveQueue.current) {
-      liveQueue.current = applied.queued;
-      liveShown.current = [];
+    let fresh: Evaluation[] = [];
+    if (seen.current.size === 0) {
+      for (const e of data) seen.current.add(e.key);
+    } else {
+      fresh = takeNew(data, seen.current);
     }
-    if (applied.ledger === ledgerRef.current) return;
-    ledgerRef.current = applied.ledger;
-    setLedger(applied.ledger);
+    if (!fresh.length) return;
+    liveQueue.current = fresh;
+    liveShown.current = [];
+    setPendingLive(fresh);
+    // Hold the total of rows already played until each new one appears on the stream.
+    setShowingLive(true);
   }, [history.data]);
 
   const demoCount = useRef(0);
@@ -278,33 +305,27 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const replayRef = useRef(replayRun);
   replayRef.current = replayRun;
 
-  // Count a row when the stream shows it. A chosen "show on the Sun" burst does not.
-  const reveal = useCallback((e: Evaluation, live: boolean) => {
-    const prev = ledgerRef.current;
-    const next = countPlayed(prev, [e]);
-    if (next === prev) return;
-    ledgerRef.current = next;
-    setLedger(next);
-    if (live) setSessionNew((n) => n + (next.totals.total - prev.totals.total));
-  }, []);
-
   // Replay the evaluations since the latest one until a newer row arrives.
   // Fresh data interrupts the loop with one live burst at a time.
+  // Pausing leaves `streamed` where the pass stopped. A chosen burst does not move it.
   // The timer stays up while a refetch returns the same ten.
   useEffect(() => {
-    if (demo) return;
+    if (demo || paused) return;
     setStreamed(0);
     setActive(null);
+    if (!liveQueue.current.length) setShowingLive(false);
     const run = replayRef.current;
-    if (paused || !run.length) return;
+    if (!run.length) return;
     let index = 0;
     const step = () => {
       if (document.hidden) return;
       const fresh = liveQueue.current.shift();
       if (fresh) {
         liveShown.current.push(fresh);
+        setPendingLive([...liveQueue.current]);
+        setShowingLive(true);
         setStreamed(0);
-        reveal(fresh, true);
+        setSessionNew((n) => n + 1);
         fire(fresh, "live");
         return;
       }
@@ -315,8 +336,8 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
       index = i + 1;
       const e = current[i];
       if (e) {
+        setShowingLive(false);
         setStreamed(i + 1);
-        reveal(e, false);
         fire(e, "replay", i + 1, current.length);
       }
     };
@@ -326,7 +347,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
       window.clearTimeout(first);
       window.clearInterval(id);
     };
-  }, [paused, demo, replayId, fire, reveal]);
+  }, [paused, demo, replayId, fire]);
 
   // Pass label for the status line: the prefix of this replay pass, oldest first.
   const replayTally = useMemo(
@@ -334,14 +355,13 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
     [streamed, replayRun],
   );
 
-  // A chosen burst replays on the Sun and does not count. The stream is what moves the totals.
+  // A chosen burst changes the Sun card only. The pass position, and so the totals, stay put.
   const replayOne = (e: Evaluation) => {
     setSelected(null);
     setSheet(null);
     fire(e, "replay", 0, 0);
   };
 
-  const activeEval = active ? evaluations.find((e) => e.key === active.key) : undefined;
   const dynamoState = demo
     ? "ready"
     : history.isError && !history.data
@@ -568,7 +588,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
                 {flareClass(readings.xrayLong)}
               </span>
               <span className="mt-1 block truncate text-[12px] text-muted-foreground">
-                The Sun now
+                {readings.fromEvent ? "This evaluation" : "The Sun now"}
               </span>
             </span>
           </button>
@@ -599,7 +619,13 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
           className="panel flex h-[86dvh] flex-col rounded-b-none p-5 xl:hidden"
         >
           <SheetHeader className="sr-only">
-            <SheetTitle>{sheet === "sun" ? "The Sun now" : "Evaluations"}</SheetTitle>
+            <SheetTitle>
+              {sheet === "sun"
+                ? readings.fromEvent
+                  ? "This evaluation"
+                  : "The Sun now"
+                : "Evaluations"}
+            </SheetTitle>
             <SheetDescription>
               {sheet === "sun" ? "Live solar readings from NOAA." : "Dynamo's recent evaluations."}
             </SheetDescription>

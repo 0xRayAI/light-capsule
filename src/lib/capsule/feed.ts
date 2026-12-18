@@ -240,88 +240,117 @@ export function accumulateTotals(
 }
 
 /**
- * The one total every numbers panel shows.
- * `counted` is the set of evaluation keys already inside `totals`.
+ * Totals for one position of the live stream.
+ *
+ * `replay` is oldest first, the slice `03 / LIVE STREAM` is playing.
+ * `shown` is how many of that slice this pass has played. `0` is the
+ * history before the slice. Each later step adds that event.
+ * The next pass passes `shown` from the start again, so the panels move
+ * on every tick and still cannot pass the unique rows in `history`.
+ *
+ * `pendingLive` rows are already in `history` but have not played. They stay
+ * out until the live tick removes them. `showingLive` then shows every unique
+ * real row that is no longer waiting, which is how a new evaluation raises
+ * the total on the same tick as its card.
  */
-export interface PanelLedger {
-  counted: ReadonlySet<string>;
-  totals: Summary;
-}
-
-export function emptyPanelLedger(): PanelLedger {
-  return { counted: new Set<string>(), totals: summarize([]) };
-}
-
-/**
- * Add stream rows that are not yet counted.
- * A replay loop, a restarted replay, or the same row twice in one batch adds nothing.
- * Simulated rows never count. Returns the same ledger when nothing new was added.
- */
-export function countPlayed(ledger: PanelLedger, played: readonly Evaluation[]): PanelLedger {
-  const counted = new Set(ledger.counted);
-  const fresh: Evaluation[] = [];
-  for (const e of played) {
-    if (e.simulated || counted.has(e.key)) continue;
-    counted.add(e.key);
-    fresh.push(e);
-  }
-  if (!fresh.length) return ledger;
-  return { counted, totals: addNewTotals(ledger.totals, fresh) };
-}
-
-/**
- * Count loaded rows the stream will not play.
- * The replay window and the live queue stay uncounted until `countPlayed`.
- * Rows already counted stay counted when a later snapshot drops them.
- */
-function settleUnplayed(
-  ledger: PanelLedger,
+export function streamPanelTotals(
   history: readonly Evaluation[],
   replay: readonly Evaluation[],
-  queued: readonly Evaluation[],
-): PanelLedger {
-  const hold = new Set<string>();
-  for (const e of replay) hold.add(e.key);
-  for (const e of queued) hold.add(e.key);
-  const settled = history.filter((e) => !e.simulated && !hold.has(e.key));
-  return countPlayed(ledger, settled);
-}
-
-/**
- * Fold one history snapshot into the panel ledger.
- * The first call (`seen` empty) is the opening: every loaded row outside `replay`
- * is already totalled, and the replay itself starts uncounted.
- * A later call with new rows replaces `queued` with those rows, oldest first,
- * and does not count them until they play. A row that leaves the queue, the replay,
- * and the history is counted so it is not lost. `seen` is updated in place.
- */
-export function applyFeedSnapshot(
-  ledger: PanelLedger,
-  history: readonly Evaluation[],
-  replay: readonly Evaluation[],
-  queued: Evaluation[],
-  seen: Set<string>,
-): { ledger: PanelLedger; queued: Evaluation[] } {
-  const opening = seen.size === 0;
-  const fresh = opening ? [] : takeNew(history, seen);
-  if (opening) {
-    for (const e of history) seen.add(e.key);
+  shown: number,
+  pendingLive: readonly Evaluation[] = [],
+  showingLive = false,
+): Summary {
+  const pending = new Set<string>();
+  for (const e of pendingLive) {
+    if (!e.simulated) pending.add(e.key);
   }
-  // Keep the caller's queue array when nothing new arrived, so a player
-  // draining it with shift() is the same queue the next snapshot sees.
-  const nextQueue = fresh.length ? fresh : queued;
+  const seen = new Set<string>();
+  const real: Evaluation[] = [];
+  for (const e of history) {
+    if (e.simulated || pending.has(e.key) || seen.has(e.key)) continue;
+    seen.add(e.key);
+    real.push(e);
+  }
+  if (showingLive) return summarize(real);
+
   const replayKeys = new Set(replay.map((e) => e.key));
-  const queueKeys = new Set(nextQueue.map((e) => e.key));
-  const historyKeys = new Set(history.map((e) => e.key));
-  const orphaned = fresh.length
-    ? queued.filter(
-        (e) => !queueKeys.has(e.key) && !replayKeys.has(e.key) && !historyKeys.has(e.key),
-      )
-    : [];
+  const prior = real.filter((e) => !replayKeys.has(e.key));
+  const count = Math.max(0, Math.min(shown, replay.length));
+  const have = new Set(prior.map((e) => e.key));
+  const prefix: Evaluation[] = [];
+  for (const e of replay.slice(0, count)) {
+    if (e.simulated || pending.has(e.key) || have.has(e.key)) continue;
+    have.add(e.key);
+    prefix.push(e);
+  }
+  return summarize([...prior, ...prefix]);
+}
+
+export interface LiveSolar {
+  xrayLong: number | null;
+  xrayShort: number | null;
+  kp: number | null;
+  observedAt: number | null;
+}
+
+export interface StreamSolar {
+  xrayLong: number | null;
+  xrayShort: number | null;
+  kp: number | null;
+  spectralIndex: number | null;
+  activity: string | null;
+  observedAt: number | null;
+  /** The evaluation on the Sun stored these bands. Missing bands stay on the live reading. */
+  xrayLongFromEvent: boolean;
+  xrayShortFromEvent: boolean;
+  kpFromEvent: boolean;
+  spectralFromEvent: boolean;
+}
+
+/**
+ * Solar numbers for the panel. An evaluation on the Sun contributes only the
+ * bands its own snapshot stored. NOAA's live 6-hour series is not a per-event
+ * history, so this does not invent a point on that chart.
+ */
+export function solarOnStream(event: Evaluation | null, live: LiveSolar): StreamSolar {
+  if (!event) {
+    return {
+      xrayLong: live.xrayLong,
+      xrayShort: live.xrayShort,
+      kp: live.kp,
+      spectralIndex: null,
+      activity: null,
+      observedAt: live.observedAt,
+      xrayLongFromEvent: false,
+      xrayShortFromEvent: false,
+      kpFromEvent: false,
+      spectralFromEvent: false,
+    };
+  }
+  const xrayLongFromEvent = event.solar.xrayLong !== null;
+  const xrayShortFromEvent = event.solar.xrayShort !== null;
+  const kpFromEvent = event.solar.kp !== null;
   return {
-    ledger: settleUnplayed(countPlayed(ledger, orphaned), history, replay, nextQueue),
-    queued: nextQueue,
+    xrayLong: xrayLongFromEvent ? event.solar.xrayLong : live.xrayLong,
+    xrayShort: xrayShortFromEvent ? event.solar.xrayShort : live.xrayShort,
+    kp: kpFromEvent ? event.solar.kp : live.kp,
+    spectralIndex: event.solar.spectralIndex,
+    activity: event.solar.activity,
+    observedAt: event.observedAt ?? event.time,
+    xrayLongFromEvent,
+    xrayShortFromEvent,
+    kpFromEvent,
+    spectralFromEvent: event.solar.spectralIndex !== null,
   };
+}
+
+/** A mark on the live GOES series only when that series actually covers `at`. */
+export function seriesMark(series: readonly FluxPoint[], at: number | null): number | null {
+  const first = series[0];
+  const last = series.at(-1);
+  if (at === null || !first || !last || series.length < 2) return null;
+  if (at < first.t || at > last.t) return null;
+  return at;
 }
 
 /** Presentation-only count-up; never overshoots or changes the real target. */

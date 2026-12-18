@@ -121,17 +121,20 @@ export function AboutSheet({
               <div>
                 <dt className="font-medium">Evaluated</dt>
                 <dd>
-                  Every evaluation counted so far, whatever the verdict. The count starts with the
-                  rows loaded before this replay, then adds each evaluation as it plays. Proofs,
-                  revisions and rejections add up to this number.
+                  The history loaded before this replay, plus each evaluation as the current pass
+                  plays it. The next pass counts that stretch again from the same start and does not
+                  go past the loaded evaluations. A new live evaluation raises the total when it
+                  plays. Proofs, revisions and rejections add up to this number.
                 </dd>
               </div>
             </dl>
             <p className="mt-3 text-muted-foreground">
-              The numbers start where this replay starts. Rows loaded before that stretch are
-              already included, then each evaluation adds one as it plays, in the same order as the
-              proposals. A live evaluation adds one when it plays. Playing the same rows again does
-              not raise the total. Still view and reduced motion hold the numbers where the stream
+              Each pass of the live stream starts at the history before that replay and counts up
+              with every tick, in the same order as the proposals. The next pass does it again and
+              does not go past the loaded evaluations. A live evaluation raises the total when it
+              plays. The solar numbers on the left follow that evaluation's own snapshot. The
+              six-hour GOES chart and the clock of light leaving the Sun stay live, because those
+              are not stored on each evaluation. Still view holds the numbers where the stream
               stopped, without the count-up animation.
             </p>
           </section>
