@@ -286,6 +286,8 @@
   .observatory-intro h2 { font-size: 40px; }
   .orbital-guide { left: 50%; width: min(65vw, 45vh); }
   .calm-note { left: 20px; right: 20px; bottom: 220px; }
+  /* Side panels are hidden below 1100px; match the intro so the badges stay centred in the 1024-1099px band. */
+  .proof-badges { left: 24px; right: 24px; }
 }
 @media (max-width: 639px) {
   .observatory-header { height: 84px; padding-inline: 16px; }
