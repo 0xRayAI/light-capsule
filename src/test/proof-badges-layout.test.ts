@@ -43,6 +43,24 @@ describe("proof badges stay centred", () => {
     expect(rule(".observatory-intro")["right"]).toBe(base["right"]);
   });
 
+  it("declares the base rule before the breakpoint overrides, so they win the cascade", () => {
+    const offsets = [...css.matchAll(/\.proof-badges \{/g)].map((m) => m.index);
+    expect(offsets).toHaveLength(3);
+    const [base, band, short] = offsets as [number, number, number];
+    const bandMedia = css.indexOf("@media (max-width: 1099px)");
+    // Base rule sits before the 1099px band override.
+    expect(base).toBeLessThan(bandMedia);
+    expect(bandMedia).toBeLessThan(band);
+    // The short-viewport override only changes top, and follows the base rule.
+    expect(short).toBeGreaterThan(base);
+    expect(css.slice(short, css.indexOf("}", short))).not.toMatch(/left|right/);
+    // No later rule re-declares left or right for the badges.
+    for (const at of offsets.slice(1)) {
+      if (at === short) continue;
+      expect(at).toBe(band);
+    }
+  });
+
   it("matches the centred intro in the 1024-1099px band where the side panels are hidden", () => {
     const band = "@media (max-width: 1099px)";
     const badges = rule(".proof-badges", band);
