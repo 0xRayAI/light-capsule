@@ -4,6 +4,7 @@
 // screen-wide flash is deliberately left out. Browser-only; create it in an effect.
 
 import { utcStamp, type Verdict } from "./feed";
+import type { Seal } from "./seal";
 
 type Band = 0 | 1 | 2;
 type RGB = readonly [number, number, number];
@@ -26,6 +27,7 @@ export interface BurstInput {
   tdf: string | null;
   vortexAlignment: number | null;
   mode: "live" | "replay" | "demo";
+  seal?: Seal;
 }
 
 const TAU = Math.PI * 2;
