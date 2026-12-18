@@ -43,6 +43,21 @@ const HOT: RGB = [190, 215, 255];
 const BACKGROUND = "#050d1a";
 const LABEL_FONT = '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
 
+// Canvas mirror of the --revise token in styles.css: a muted lavender, not red and not the gold of PASS.
+export const REVISION_RGB: RGB = [179, 171, 206];
+
+const hex = (c: RGB) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+const rgbaOf = (c: RGB, a: number) => `rgba(${c.join(",")},${a})`;
+const lighten = (c: RGB, k: number): Triple => mix(c, [255, 255, 255], k);
+
+/**
+ * Where the Sun sits, as a fraction of the viewport. Matches the .orbital-guide centre in styles.css
+ * at every breakpoint, so the Sun stays inside its rings. It does not drift over time.
+ */
+export function sunAnchor(vw: number): { x: number; y: number } {
+  return { x: vw >= 1100 ? 0.48 : 0.5, y: vw < 640 ? 0.46 : 0.49 };
+}
+
 const clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const mix = (c: RGB, t: RGB, k: number): Triple => [
@@ -75,7 +90,14 @@ interface VerdictStyle {
 
 const VERDICT_STYLE: Record<VerdictKey, VerdictStyle> = {
   PASS: { count: 320, scale: 1, bloom: "255,220,150", stroke: "#ffe2a8", life: 4.4, label: "#ffffff" },
-  NEEDS_REVISION: { count: 140, scale: 0.62, bloom: "255,180,80", stroke: "#ffb454", life: 3.2, label: "#ffd08a" },
+  NEEDS_REVISION: {
+    count: 140,
+    scale: 0.62,
+    bloom: REVISION_RGB.join(","),
+    stroke: hex(REVISION_RGB),
+    life: 3.2,
+    label: hex(lighten(REVISION_RGB, 0.3)),
+  },
   REJECT: { count: 80, scale: 0.45, bloom: "210,60,45", stroke: "#d9463a", life: 2.6, label: "#ff9a8a" },
 };
 const VERDICT_TEXT: Record<Verdict, string> = {
@@ -185,10 +207,10 @@ export class CapsuleEngine {
         [1, "rgba(255,180,90,0)"],
       ]),
       NEEDS_REVISION: radialSprite([
-        [0, "rgba(255,226,170,1)"],
-        [0.18, "rgba(255,176,70,.85)"],
-        [0.5, "rgba(230,140,40,.2)"],
-        [1, "rgba(200,110,20,0)"],
+        [0, rgbaOf(lighten(REVISION_RGB, 0.55), 1)],
+        [0.18, rgbaOf(REVISION_RGB, 0.85)],
+        [0.5, rgbaOf(REVISION_RGB, 0.2)],
+        [1, rgbaOf(REVISION_RGB, 0)],
       ]),
       REJECT: radialSprite([
         [0, "rgba(255,170,150,1)"],
@@ -360,10 +382,10 @@ export class CapsuleEngine {
     this.temp = lerp(this.temp, tempOf(S.activity), k);
     if (Math.abs(this.temp - this.spriteTemp) > 0.06) this.buildSprites();
 
-    // Centred on the orbital guide in styles.css; the view barely sways.
-    const vw = W / dpr;
-    this.cx = W * (vw >= 1100 ? 0.48 : 0.5) + Math.sin(t * 0.07) * W * 0.005;
-    this.cy = H * (vw < 640 ? 0.46 : 0.49) + Math.cos(t * 0.05) * H * 0.005;
+    // Centred on the orbital guide in styles.css. The Sun stays put; only its glow pulses.
+    const anchor = sunAnchor(W / dpr);
+    this.cx = W * anchor.x;
+    this.cy = H * anchor.y;
     this.a0 = t * 0.012 + Math.sin(t * 0.03) * 0.25;
     this.swirlK = 0.5 + this.turb * 1.5;
 

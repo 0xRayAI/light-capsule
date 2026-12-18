@@ -1,6 +1,6 @@
 # Dynamo Light Capsule
 
-A live view of the Sun. A live stream, as in the original site: sunlight streams from the Sun toward the viewer as particles driven by NOAA GOES X-ray readings, and every Dynamo evaluation erupts from the Sun, coloured by its verdict (gold PASS, amber NEEDS_REVISION, red REJECT) with a labelled waypoint. Evaluations with `vortexAlignment >= 0.75` also fly out as a spinning vortex comet. Until a new evaluation arrives, only the most recent run replays one evaluation every three seconds (a gap over ten minutes separates runs); the full history stays visible. The original screen-wide flash is left out; "Still view" and reduced motion stop all movement.
+A live view of the Sun. A live stream, as in the original site: sunlight streams from the Sun toward the viewer as particles driven by NOAA GOES X-ray readings, and every Dynamo evaluation erupts from the Sun, coloured by its verdict (gold PASS, muted lavender NEEDS_REVISION, red REJECT) with a labelled waypoint. Evaluations with `vortexAlignment >= 0.75` also fly out as a spinning vortex comet. Until a new evaluation arrives, only the most recent run replays one evaluation every three seconds (a gap over ten minutes separates runs); the full history stays visible. The original screen-wide flash is left out; "Still view" and reduced motion stop all movement.
 
 Rebuilt from https://github.com/0xRayAI/light-capsule (MIT, by @Blaze0x1) as a TanStack Start app.
 
