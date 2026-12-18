@@ -471,6 +471,9 @@ export class CapsuleEngine {
       const dirY = (toSunY / toSun) * lean;
       const coneR = (depth: number) => rv * (0.05 + 0.95 * Math.pow(1 - depth, 1.9));
       const rejected = v.verdict === "REJECT";
+      // Passed funnels stay bright blue; needs-revision funnels wear the muted lavender verdict colour.
+      const revise = styleKey(v.verdict) === "NEEDS_REVISION";
+      const funnelSprite = revise ? this.verdictSprites.NEEDS_REVISION : this.verdictSprites.REJECT;
       const show = fade * grow * (rejected ? 0.38 : 1);
 
       // The dark throat, so the centre reads as depth rather than glow.
@@ -489,7 +492,11 @@ export class CapsuleEngine {
       ctx.globalCompositeOperation = "lighter";
 
       // Cone walls: rings that tighten, dim and turn faster the deeper they sit.
-      ctx.strokeStyle = rejected ? "#d9463a" : "rgba(150,225,255,.9)";
+      ctx.strokeStyle = rejected
+        ? "#d9463a"
+        : revise
+          ? VERDICT_STYLE.NEEDS_REVISION.stroke
+          : "rgba(150,225,255,.9)";
       for (let k = 0; k < 8; k++) {
         const depth = k / 8;
         const turn = v.rot * (0.5 + depth * 1.6) + k * 0.9;
@@ -509,7 +516,7 @@ export class CapsuleEngine {
           const sz = (1.1 + (1 - depth) * 7.4) * dpr * (0.6 + v.p);
           ctx.globalAlpha = Math.max(0, show * (0.95 - depth * 0.8));
           ctx.drawImage(
-            rejected ? this.verdictSprites.REJECT : ((a + q) % 2 ? this.sprites[1] : this.sprites[2]),
+            rejected || revise ? funnelSprite : (a + q) % 2 ? this.sprites[1] : this.sprites[2],
             vx + dirX * depth + Math.cos(th) * rr - sz,
             vy + dirY * depth + Math.sin(th) * rr - sz,
             sz * 2,
@@ -524,7 +531,14 @@ export class CapsuleEngine {
         const tw = ctx.measureText(text).width;
         const lx = clamp(vx - tw / 2, 8, W - tw - 8);
         const ly = clamp(vy + rv * 1.05 + fs * 1.4, fs * 2, H - fs * 2);
-        this.label([text], lx, ly, fs, rejected ? "#ff9a8a" : "#bfe9ff", fade);
+        this.label(
+          [text],
+          lx,
+          ly,
+          fs,
+          rejected ? "#ff9a8a" : revise ? VERDICT_STYLE.NEEDS_REVISION.label : "#bfe9ff",
+          fade,
+        );
       }
       return true;
     });

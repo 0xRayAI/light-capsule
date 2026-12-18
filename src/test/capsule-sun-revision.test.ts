@@ -221,3 +221,66 @@ describe("needs revision colour", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("needs revision vortex funnel", () => {
+  it("draws the funnel rings in muted lavender, not the passed funnel blue", () => {
+    const strokes: { color: string; arc: boolean }[] = [];
+    const images: unknown[] = [];
+    let drawingArc = false;
+    const context = {
+      fillStyle: "",
+      strokeStyle: "",
+      fillRect: vi.fn(),
+      createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      measureText: () => ({ width: 10 }),
+      beginPath: vi.fn(() => {
+        drawingArc = false;
+      }),
+      arc: vi.fn(() => {
+        drawingArc = true;
+      }),
+      fill: vi.fn(),
+      stroke: vi.fn(() => {
+        strokes.push({ color: String(context.strokeStyle), arc: drawingArc });
+      }),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      drawImage: vi.fn((img: unknown) => {
+        images.push(img);
+      }),
+      fillText: vi.fn(),
+    } as unknown as CanvasRenderingContext2D;
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context);
+    let frame: FrameRequestCallback | undefined;
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn((cb: FrameRequestCallback) => {
+        frame = cb;
+        return 1;
+      }),
+    );
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    const engine = new CapsuleEngine(document.createElement("canvas"));
+    engine.setReducedMotion(false);
+    engine.start();
+    engine.burst({
+      id: "rv",
+      verdict: "NEEDS_REVISION",
+      time: 0,
+      tdf: null,
+      vortexAlignment: 0.9,
+      mode: "replay",
+    });
+    for (let ms = 1000; ms <= 4000; ms += 50) frame?.(ms);
+    const rings = strokes.slice(-200).filter((s) => s.arc);
+    expect(rings.some((s) => s.color === "#b3abce")).toBe(true);
+    expect(strokes.some((s) => s.color === "rgba(150,225,255,.9)")).toBe(false);
+    expect(strokes.some((s) => s.color === "#d9463a")).toBe(false);
+    const texts = vi.mocked(context.fillText).mock.calls.map(([text]) => String(text));
+    expect(texts).toContain("✦ vortex 0.900 · NEEDS REVISION");
+    engine.destroy();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+});

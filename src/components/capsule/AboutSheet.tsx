@@ -76,7 +76,7 @@ export function AboutSheet({
               spinning funnels—no decorative pinwheels. There are two kinds of burst: every
               evaluation erupts in its verdict colour, largest for a proof, with a labelled marker;
               a vortex (alignment 0.75 or more) flies out as a spinning funnel labelled ✦ vortex
-              with its score and verdict. Passed vortexes stay bright blue; rejected vortexes are
+              with its score and verdict. Passed vortexes stay bright blue; vortexes that need revision are muted lavender; rejected vortexes are
               dim with red edges. Nothing flashes across the whole screen.
             </p>
             <ul className="mt-3 space-y-2">
@@ -114,8 +114,8 @@ export function AboutSheet({
                   Evaluations whose vortex alignment score is 0.75 or higher, on a scale from 0 to
                   1. A vortex is separate from the verdict: a rejected proposal can still be a
                   vortex, and a proof may not be one. Each flies out of the Sun as a spinning funnel
-                  labelled ✦ vortex with its score and verdict. Passed funnels are bright blue;
-                  rejected funnels are dim and red-edged.
+                  labelled ✦ vortex with its score and verdict. Passed funnels are bright blue; funnels that need
+                  revision are muted lavender; rejected funnels are dim and red-edged.
                 </dd>
               </div>
               <div>
