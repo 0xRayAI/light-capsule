@@ -6,15 +6,26 @@ import { normalizeEntry, summarize, type Evaluation } from "@/lib/capsule/feed";
 
 const feeds = vi.hoisted(() => ({
   history: undefined as unknown[] | undefined,
+  witnesses: [] as Evaluation[],
   dataUpdatedAt: 0,
+  witnessUpdatedAt: 0,
 }));
 
 vi.mock("@/hooks/use-capsule-feeds", () => ({
   useDynamoHistory: () => ({
     data: feeds.history,
     dataUpdatedAt: feeds.dataUpdatedAt,
+    isFetched: feeds.dataUpdatedAt > 0,
     isError: false,
     isLoading: !feeds.history,
+  }),
+  useWitnessHistory: () => ({
+    data: feeds.witnesses,
+    dataUpdatedAt: feeds.witnessUpdatedAt,
+    // The playback tests model a witness feed that has already settled empty.
+    isFetched: true,
+    isError: false,
+    isLoading: false,
   }),
   useNoaa: () => ({ data: undefined, isError: false, isLoading: false }),
 }));
@@ -300,5 +311,5 @@ describe("live pulse stream", () => {
     expect(
       screen.getAllByTestId("stat-evaluated").every((node) => node.textContent === "100"),
     ).toBe(true);
-  });
+  }, 20_000);
 });

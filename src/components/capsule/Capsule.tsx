@@ -9,7 +9,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { useDynamoHistory, useNoaa } from "@/hooks/use-capsule-feeds";
+import { useDynamoHistory, useNoaa, useWitnessHistory } from "@/hooks/use-capsule-feeds";
 import { useCountUpTotals } from "@/hooks/use-count-up-totals";
 import { useNow } from "@/hooks/use-now";
 import { CapsuleEngine } from "@/lib/capsule/engine";
@@ -23,6 +23,7 @@ import {
   flareClass,
   formatDuration,
   liveHoldAfterPoll,
+  mergeFeeds,
   mergeLiveQueue,
   panelReadout,
   playbackTick,
@@ -37,6 +38,7 @@ import {
   utcDate,
   utcStamp,
   utcTime,
+  witnessStreamLabel,
   type Evaluation,
   type Summary,
   type Verdict,
@@ -82,6 +84,8 @@ function simulate(n: number): Evaluation {
     id: hash.slice(0, 8),
     proposal: DEMO_PROPOSALS[n % DEMO_PROPOSALS.length] ?? "Simulated proposal",
     time: now,
+    evaluatedAtMs: now,
+    kind: "governance",
     verdict,
     isProof: verdict === "PASS",
     vortexAlignment: va,
@@ -115,6 +119,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const now = useNow(1000);
 
   const history = useDynamoHistory(!demo);
+  const witnesses = useWitnessHistory(!demo);
   const noaa = useNoaa();
 
   const [paused, setPaused] = useState(true);
@@ -128,6 +133,10 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const [showingLive, setShowingLive] = useState(false);
   const [pendingLive, setPendingLive] = useState<Evaluation[]>([]);
   const seen = useRef(new Set<string>());
+  /** First settled `/history` is the governance baseline, not a live arrival. */
+  const historyBaselined = useRef(false);
+  /** First settled `/witness_history`, including an empty fallback, is not live. */
+  const witnessBaselined = useRef(false);
   const liveQueue = useRef<Evaluation[]>([]);
   const holdLive = useRef(false);
   const nudge = useRef<(() => void) | null>(null);
@@ -137,13 +146,28 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   // Structural sharing keeps `data` stable when a refetch changes nothing. Reading
   // `dataUpdatedAt` subscribes this render to that completed fetch.
   const historyUpdatedAt = history.dataUpdatedAt;
+  const witnessUpdatedAt = witnesses.dataUpdatedAt;
 
   const evaluations = useMemo(
-    () => (demo ? demoEvals : (history.data ?? [])),
-    [demo, demoEvals, history.data],
+    () => (demo ? demoEvals : mergeFeeds(history.data ?? [], witnesses.data ?? [])),
+    [demo, demoEvals, history.data, witnesses.data],
   );
   const replayRun = useMemo(() => replaySinceLast(evaluations), [evaluations]);
   const replayReady = replayRun.length > 0;
+  // Seed each feed's first settled payload before totals or `takeNew` read `seen`.
+  // Otherwise `/history` resolving first makes a later first `/witness_history`
+  // look like new live bursts, and the reverse would do the same to governance.
+  // `isFetched` covers a 404 or other graceful empty fallback, which must settle.
+  const historySettled = Boolean(history.data) && (history.isFetched || historyUpdatedAt > 0);
+  const witnessSettled = witnesses.isFetched || witnessUpdatedAt > 0;
+  if (!demo && historySettled && history.data && !historyBaselined.current) {
+    for (const row of history.data) seen.current.add(row.key);
+    historyBaselined.current = true;
+  }
+  if (!demo && witnessSettled && !witnessBaselined.current) {
+    for (const row of witnesses.data ?? []) seen.current.add(row.key);
+    witnessBaselined.current = true;
+  }
   const demoSummary = useMemo(() => summarize(demoEvals), [demoEvals]);
   const summary = useMemo(() => {
     if (demo) return demoSummary;
@@ -296,26 +320,30 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
 
   // --- bursts: live, replay, demo ---
   const fire = useCallback((e: Evaluation, mode: Mode, index = 0, total = 0) => {
+    const witness =
+      e.kind === "witness"
+        ? {
+            band: e.witness?.advisoryBand ?? null,
+            signed: e.witness?.signed ?? false,
+            keyId: e.witness?.keyId ?? null,
+          }
+        : null;
     engineRef.current?.burst({
       id: e.id,
       verdict: e.verdict,
       time: e.time,
       tdf: e.tdf,
-      vortexAlignment: e.vortexAlignment,
+      vortexAlignment: witness ? null : e.vortexAlignment,
       mode,
       seal: sealsRef.current[e.key]?.seal ?? "open",
+      ...(witness ? { witness } : {}),
     });
     setActive({ key: e.key, mode, index, total });
   }, []);
 
   useEffect(() => {
-    const data = history.data;
-    if (!data) return;
-    if (seen.current.size === 0) {
-      for (const e of data) seen.current.add(e.key);
-      return;
-    }
-    const fresh = takeNew(data, seen.current);
+    if (demo || !history.data || !historyBaselined.current || !witnessBaselined.current) return;
+    const fresh = takeNew(evaluations, seen.current);
     if (fresh.length) {
       liveQueue.current = mergeLiveQueue(liveQueue.current, fresh);
       setPendingLive([...liveQueue.current]);
@@ -324,7 +352,16 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
     }
     holdLive.current = liveHoldAfterPoll(fresh.length, liveQueue.current.length);
     if (fresh.length) nudge.current?.();
-  }, [history.data, historyUpdatedAt]);
+  }, [
+    demo,
+    evaluations,
+    history.data,
+    history.isFetched,
+    historyUpdatedAt,
+    witnesses.data,
+    witnesses.isFetched,
+    witnessUpdatedAt,
+  ]);
 
   const demoCount = useRef(0);
   useEffect(() => {
@@ -420,7 +457,10 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   if (dynamoState === "error") status = "Dynamo unreachable — showing the NOAA-only Sun";
   else if (paused) status = "Still view · live stream paused on screen";
   else if (activeEval && active) {
-    const v = VERDICT_META[activeEval.verdict].short + (activeEval.isVortex ? " + vortex" : "");
+    const v =
+      activeEval.kind === "witness"
+        ? witnessStreamLabel(activeEval)
+        : VERDICT_META[activeEval.verdict].short + (activeEval.isVortex ? " + vortex" : "");
     status = streamStatus(
       active.mode,
       active.index,

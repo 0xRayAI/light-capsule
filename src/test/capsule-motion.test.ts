@@ -172,6 +172,32 @@ describe("Sun animation", () => {
     expect(texts()).toContain("✦ vortex 0.900 · REJECT");
   });
 
+  it("draws a signed witness as its advisory band, not as a verdict or a vortex", () => {
+    const witness: BurstInput = {
+      id: "w-quiet",
+      verdict: "UNKNOWN",
+      time: Date.UTC(2026, 11, 18, 21, 4),
+      tdf: null,
+      vortexAlignment: 0.95,
+      mode: "replay",
+      witness: { band: "QUIET", signed: true, keyId: "witness-key-1" },
+    };
+    engine.burst(witness);
+    expect(texts()).toContain("SELECTED / WITNESS · QUIET");
+    expect(texts()).toContain("Signed witness · witness-key-1");
+    expect(texts().some((text) => /PASS|REJECT|NEEDS REVISION|UNKNOWN|vortex/.test(text))).toBe(false);
+
+    engine.setReducedMotion(false);
+    engine.start();
+    engine.burst({ ...witness, mode: "live" });
+    run(3);
+    expect(texts().some((text) => text.includes("QUIET"))).toBe(true);
+    expect(texts().some((text) => text.includes("Signed witness · witness-key-1"))).toBe(true);
+    expect(texts().some((text) => text.includes("vortex"))).toBe(false);
+    expect(texts().some((text) => /PASS|REJECT|NEEDS REVISION/.test(text))).toBe(false);
+    expect(screenFills.every((color) => color === BACKGROUND)).toBe(true);
+  });
+
   it("draws no moving light under reduced motion", () => {
     engine.setSolar({ xrayLong: 1e-6, xrayShort: 1e-8, kp: 2, spectralIndex: 0.5, activity: "quiet" });
     engine.setReducedMotion(true);

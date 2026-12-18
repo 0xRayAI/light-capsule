@@ -6,6 +6,7 @@ import {
   lastCapsuleAge,
   panelReadout,
   utcStamp,
+  witnessObservedLabel,
   type Evaluation,
   type Summary,
 } from "@/lib/capsule/feed";
@@ -13,11 +14,13 @@ import { cn } from "@/lib/utils";
 
 import { MoralSummary } from "./MoralOverlay";
 import { VerdictBadge } from "./verdict";
+import { WitnessMark } from "./WitnessMark";
 
 export const FILTERS = ["all", "pass", "revise", "reject", "vortex"] as const;
 export type Filter = (typeof FILTERS)[number];
 
 export function matchesFilter(e: Evaluation, f: Filter): boolean {
+  if (e.kind === "witness") return f === "all";
   switch (f) {
     case "pass":
       return e.verdict === "PASS";
@@ -108,11 +111,16 @@ export function EvaluationsPanel({
         <div
           className="flex h-1.5 overflow-hidden rounded-full bg-input"
           role="img"
-          aria-label={`${readout.bar.pass} pass, ${readout.bar.revise} need revision, ${readout.bar.reject} rejected`}
+          aria-label={
+            readout.bar.witness
+              ? `${readout.bar.pass} pass, ${readout.bar.revise} need revision, ${readout.bar.reject} rejected, ${readout.bar.witness} witnessed`
+              : `${readout.bar.pass} pass, ${readout.bar.revise} need revision, ${readout.bar.reject} rejected`
+          }
         >
           <span className="bg-pass" style={{ width: pct(readout.bar.pass) }} />
           <span className="bg-revise" style={{ width: pct(readout.bar.revise) }} />
           <span className="bg-reject" style={{ width: pct(readout.bar.reject) }} />
+          <span className="bg-witness" style={{ width: pct(readout.bar.witness) }} />
         </div>
         <p className="mt-2 text-[12px] text-muted-foreground">
           {windowText ? <span data-testid="history-window">{windowText}. </span> : null}
@@ -136,17 +144,31 @@ export function EvaluationsPanel({
               </time>
             </div>
             <div className="mt-1.5 flex items-center gap-2">
-              <VerdictBadge verdict={onAir.verdict} />
-              {onAir.isVortex ? (
+              {onAir.kind === "witness" ? (
+                <WitnessMark evaluation={onAir} />
+              ) : (
+                <VerdictBadge verdict={onAir.verdict} />
+              )}
+              {onAir.kind !== "witness" && onAir.isVortex ? (
                 <span className="font-mono text-[11px] text-vortex">
                   vortex {onAir.vortexAlignment.toFixed(2)}
                 </span>
               ) : null}
             </div>
+            {onAir.kind === "witness" ? (
+              <p
+                className="mt-1.5 font-mono text-[11px] text-muted-foreground"
+                data-testid="witness-noaa"
+              >
+                {witnessObservedLabel(onAir.observedAt)}
+              </p>
+            ) : null}
             <p className="mt-1.5 line-clamp-1 text-[13px] text-foreground/90">
-              {onAir.proposal || "Untitled proposal"}
+              {onAir.kind === "witness"
+                ? onAir.proposal || "Solar witness"
+                : onAir.proposal || "Untitled proposal"}
             </p>
-            <MoralSummary evaluation={onAir} />
+            {onAir.kind === "witness" ? null : <MoralSummary evaluation={onAir} />}
           </div>
         ) : null}
       </div>
@@ -202,15 +224,19 @@ export function EvaluationsPanel({
                     activeKey === e.key && "border-primary/40 bg-accent/60",
                   )}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <time
                       dateTime={new Date(e.time).toISOString()}
                       className="font-mono text-[12px] tabular-nums text-muted-foreground"
                     >
                       {utcStamp(e.time)}
                     </time>
-                    <VerdictBadge verdict={e.verdict} />
-                    {e.isVortex ? (
+                    {e.kind === "witness" ? (
+                      <WitnessMark evaluation={e} />
+                    ) : (
+                      <VerdictBadge verdict={e.verdict} />
+                    )}
+                    {e.kind !== "witness" && e.isVortex ? (
                       <span className="inline-flex items-center gap-1 font-mono text-[11px] text-vortex">
                         <Sparkles className="size-3" aria-hidden="true" />
                         <span className="sr-only">Vortex, alignment </span>
@@ -223,8 +249,18 @@ export function EvaluationsPanel({
                       </span>
                     ) : null}
                   </div>
+                  {e.kind === "witness" ? (
+                    <p
+                      className="mt-1 font-mono text-[11px] text-muted-foreground"
+                      data-testid="witness-noaa"
+                    >
+                      {witnessObservedLabel(e.observedAt)}
+                    </p>
+                  ) : null}
                   <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-foreground/90">
-                    {e.proposal || "Untitled proposal"}
+                    {e.kind === "witness"
+                      ? e.proposal || "Solar witness"
+                      : e.proposal || "Untitled proposal"}
                   </p>
                 </button>
               </li>

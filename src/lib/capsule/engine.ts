@@ -3,14 +3,14 @@
 // waypoint, and a validated vortex flies out as a spinning comet shaped like a funnel. The original's
 // screen-wide flash is deliberately left out. Browser-only; create it in an effect.
 
-import { utcStamp, type Verdict } from "./feed";
+import { utcStamp, type AdvisoryBand, type Verdict } from "./feed";
 import type { Seal } from "./seal";
 
 type Band = 0 | 1 | 2;
 type RGB = readonly [number, number, number];
 type Triple = [number, number, number];
 type Sprite = HTMLCanvasElement;
-type VerdictKey = "PASS" | "NEEDS_REVISION" | "REJECT";
+type VerdictKey = "PASS" | "NEEDS_REVISION" | "REJECT" | "WITNESS";
 
 export interface SolarInput {
   xrayLong: number;
@@ -28,6 +28,12 @@ export interface BurstInput {
   vortexAlignment: number | null;
   mode: "live" | "replay" | "demo";
   seal?: Seal;
+  /** Set for a signed witness observation. The burst then ignores the verdict colour. */
+  witness?: {
+    band: AdvisoryBand | null;
+    signed: boolean;
+    keyId: string | null;
+  };
 }
 
 const TAU = Math.PI * 2;
@@ -45,6 +51,8 @@ const LABEL_FONT = '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace
 
 // Canvas mirror of the --revise token in styles.css: a muted lavender, not red and not the gold of PASS.
 export const REVISION_RGB: RGB = [179, 171, 206];
+// Canvas mirror of --witness in styles.css: a quiet cool grey-blue, not a verdict colour.
+export const WITNESS_RGB: RGB = [158, 186, 198];
 
 const hex = (c: RGB) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 const rgbaOf = (c: RGB, a: number) => `rgba(${c.join(",")},${a})`;
@@ -89,7 +97,14 @@ interface VerdictStyle {
 }
 
 const VERDICT_STYLE: Record<VerdictKey, VerdictStyle> = {
-  PASS: { count: 320, scale: 1, bloom: "255,220,150", stroke: "#ffe2a8", life: 4.4, label: "#ffffff" },
+  PASS: {
+    count: 320,
+    scale: 1,
+    bloom: "255,220,150",
+    stroke: "#ffe2a8",
+    life: 4.4,
+    label: "#ffffff",
+  },
   NEEDS_REVISION: {
     count: 140,
     scale: 0.62,
@@ -98,7 +113,22 @@ const VERDICT_STYLE: Record<VerdictKey, VerdictStyle> = {
     life: 3.2,
     label: hex(lighten(REVISION_RGB, 0.3)),
   },
-  REJECT: { count: 80, scale: 0.45, bloom: "210,60,45", stroke: "#d9463a", life: 2.6, label: "#ff9a8a" },
+  REJECT: {
+    count: 80,
+    scale: 0.45,
+    bloom: "210,60,45",
+    stroke: "#d9463a",
+    life: 2.6,
+    label: "#ff9a8a",
+  },
+  WITNESS: {
+    count: 72,
+    scale: 0.48,
+    bloom: WITNESS_RGB.join(","),
+    stroke: hex(WITNESS_RGB),
+    life: 3,
+    label: hex(lighten(WITNESS_RGB, 0.35)),
+  },
 };
 const VERDICT_TEXT: Record<Verdict, string> = {
   PASS: "PASS",
@@ -106,7 +136,8 @@ const VERDICT_TEXT: Record<Verdict, string> = {
   REJECT: "REJECT",
   UNKNOWN: "UNKNOWN",
 };
-const styleKey = (v: Verdict): VerdictKey => (v === "PASS" || v === "REJECT" ? v : "NEEDS_REVISION");
+const styleKey = (v: Verdict): VerdictKey =>
+  v === "PASS" || v === "REJECT" ? v : "NEEDS_REVISION";
 
 function tempOf(activity: string): number {
   const a = activity.toLowerCase();
@@ -176,7 +207,13 @@ export class CapsuleEngine {
     speed: 0.75 + Math.random() * 0.5,
   }));
 
-  private solar: SolarInput = { xrayLong: 3.7e-7, xrayShort: 1e-9, kp: 2, spectralIndex: 0.5, activity: "quiet" };
+  private solar: SolarInput = {
+    xrayLong: 3.7e-7,
+    xrayShort: 1e-9,
+    kp: 2,
+    spectralIndex: 0.5,
+    activity: "quiet",
+  };
   private turb = 0.25;
   private temp = 0.05;
   private spriteTemp = -1;
@@ -217,6 +254,12 @@ export class CapsuleEngine {
         [0.18, "rgba(220,60,50,.85)"],
         [0.5, "rgba(150,25,25,.22)"],
         [1, "rgba(110,10,10,0)"],
+      ]),
+      WITNESS: radialSprite([
+        [0, rgbaOf(lighten(WITNESS_RGB, 0.55), 0.9)],
+        [0.2, rgbaOf(WITNESS_RGB, 0.7)],
+        [0.55, rgbaOf(WITNESS_RGB, 0.14)],
+        [1, rgbaOf(WITNESS_RGB, 0)],
       ]),
     };
     this.buildSprites();
@@ -304,9 +347,10 @@ export class CapsuleEngine {
   }
 
   private fire(x: BurstInput) {
-    const key = styleKey(x.verdict);
+    const witness = x.witness;
+    const key: VerdictKey = witness ? "WITNESS" : styleKey(x.verdict);
     const K = VERDICT_STYLE[key];
-    this.bloom = key === "PASS" ? 1 : key === "NEEDS_REVISION" ? 0.5 : 0.32;
+    this.bloom = witness ? 0.22 : key === "PASS" ? 1 : key === "NEEDS_REVISION" ? 0.5 : 0.32;
     this.bloomColor = K.bloom;
     const n = Math.round(
       K.count * (this.small ? 0.6 : 1) * (x.mode === "live" ? 1.3 : x.mode === "replay" ? 0.85 : 1),
@@ -325,17 +369,24 @@ export class CapsuleEngine {
     if (this.waves.length > 4) this.waves.shift();
     const hm = utcStamp(x.time, false);
     const prefix = x.mode === "live" ? "● live" : x.mode === "demo" ? "◇ demo" : `↻ replay ${hm}`;
+    const band = witness?.band ?? "WITNESS";
     this.waypoints.push({
       ang: Math.random() * TAU,
       p: 0,
       age: 0,
       key,
-      line1: `${prefix} · ${VERDICT_TEXT[x.verdict]}`,
-      line2: x.id,
+      line1: witness ? `${prefix} · ${band}` : `${prefix} · ${VERDICT_TEXT[x.verdict]}`,
+      line2: witness
+        ? witness.signed
+          ? witness.keyId
+            ? `Signed witness · ${witness.keyId}`
+            : "Signed witness"
+          : x.id
+        : x.id,
       swirl: (Math.random() - 0.5) * 1.2,
     });
     if (this.waypoints.length > 6) this.waypoints.shift();
-    if (x.vortexAlignment !== null && x.vortexAlignment >= 0.75) {
+    if (!witness && x.vortexAlignment !== null && x.vortexAlignment >= 0.75) {
       if (this.vortexBursts.length > 6) this.vortexBursts.shift();
       this.vortexBursts.push({
         ang: Math.random() * TAU,
@@ -356,7 +407,14 @@ export class CapsuleEngine {
     this.render(this.reduced ? 0 : Math.min(0.05, raw));
   };
 
-  private label(lines: readonly string[], x: number, y: number, fs: number, color: string, alpha: number) {
+  private label(
+    lines: readonly string[],
+    x: number,
+    y: number,
+    fs: number,
+    color: string,
+    alpha: number,
+  ) {
     const { ctx } = this;
     ctx.font = `400 ${fs}px ${LABEL_FONT}`;
     ctx.globalCompositeOperation = "source-over";
@@ -423,7 +481,8 @@ export class CapsuleEngine {
         fluxStrength(S.xrayLong, -9),
         fluxStrength(S.xrayShort, -11),
         S.spectralIndex !== null && Number.isFinite(S.spectralIndex)
-          ? clamp(S.spectralIndex, 0, 1) : 0,
+          ? clamp(S.spectralIndex, 0, 1)
+          : 0,
       ];
       for (const beam of this.beams) {
         const strength = strengths[beam.band] ?? 0;
@@ -565,7 +624,10 @@ export class CapsuleEngine {
       for (const q of wv.pts) {
         const e = Math.max(0, T - q.d);
         if (e <= 0) continue;
-        const p = Math.min(1.05, (0.012 + (0.05 + 0.42 * q.sp) * e * e) * K.scale + (K.scale < 1 ? 0.01 : 0));
+        const p = Math.min(
+          1.05,
+          (0.012 + (0.05 + 0.42 * q.sp) * e * e) * K.scale + (K.scale < 1 ? 0.01 : 0),
+        );
         if (p >= 1.05) continue;
         const pp = Math.max(0, p - (0.012 + 0.05 * p) * (0.6 + e * 0.5));
         this.pos(q.a, pp, 0);
@@ -610,7 +672,8 @@ export class CapsuleEngine {
       const y = this.py;
       const s = (5 + Math.pow(w.p, 1.1) * 30) * dpr;
       const end = scale < 1 ? 5.4 : 3.6;
-      const fade = (w.age > end ? Math.max(0, 1 - (w.age - end) / 1.4) : 1) * Math.min(1, w.age * 3);
+      const fade =
+        (w.age > end ? Math.max(0, 1 - (w.age - end) / 1.4) : 1) * Math.min(1, w.age * 3);
       ctx.globalAlpha = fade;
       ctx.drawImage(this.verdictSprites[w.key], x - s * 2, y - s * 2, s * 4, s * 4);
       ctx.strokeStyle = "rgba(255,255,255,.9)";
@@ -640,8 +703,19 @@ export class CapsuleEngine {
       const x = this.selected;
       const fs = Math.round(11 * dpr);
       const mode = x.mode === "live" ? "LIVE" : x.mode === "demo" ? "SIMULATED" : "SELECTED";
-      const lines = [`${mode} / ${VERDICT_TEXT[x.verdict]}`, x.id];
-      if ((x.vortexAlignment ?? 0) >= 0.75) lines.push(`✦ vortex ${(x.vortexAlignment ?? 0).toFixed(3)}`);
+      const lines = x.witness
+        ? [
+            `${mode} / WITNESS · ${x.witness.band ?? "WITNESS"}`,
+            x.witness.signed
+              ? x.witness.keyId
+                ? `Signed witness · ${x.witness.keyId}`
+                : "Signed witness"
+              : x.id,
+          ]
+        : [`${mode} / ${VERDICT_TEXT[x.verdict]}`, x.id];
+      if (!x.witness && (x.vortexAlignment ?? 0) >= 0.75) {
+        lines.push(`✦ vortex ${(x.vortexAlignment ?? 0).toFixed(3)}`);
+      }
       ctx.font = `400 ${fs}px ${LABEL_FONT}`;
       const tw = Math.max(...lines.map((line) => ctx.measureText(line).width));
       this.label(lines, this.cx - tw / 2, this.cy + this.sunR * 5.2, fs, "#dbe6f5", 1);
