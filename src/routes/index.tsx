@@ -57,7 +57,7 @@ const JSON_LD = {
           name: "What do the colors mean?",
           acceptedAnswer: {
             "@type": "Answer",
-            text: "Orange is long-band X-ray (0.1 to 0.8 nm), blue is short-band X-ray (0.05 to 0.4 nm), and pink is Dynamo's spectral index. Verdict badges are gold for PASS, amber for NEEDS_REVISION and red for REJECT. Each evaluation leaves the Sun as a soft burst in its verdict colour, without full-screen flashes.",
+            text: "Orange is long-band X-ray (0.1 to 0.8 nm), blue is short-band X-ray (0.05 to 0.4 nm), and pink is Dynamo's spectral index. Verdict badges are gold for PASS, muted lavender for NEEDS_REVISION and red for REJECT. Each evaluation leaves the Sun as a soft burst in its verdict colour, without full-screen flashes.",
           },
         },
       ],
