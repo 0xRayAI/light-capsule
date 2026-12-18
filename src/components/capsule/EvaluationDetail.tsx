@@ -36,7 +36,7 @@ function Fact({ label, value }: { label: string; value: string }) {
 
 interface Props {
   evaluation: Evaluation | null;
-  seal?: { seal: Seal; note: string };
+  seal?: { seal: Seal; note: string } | undefined;
   onClose: () => void;
   onReplay: (e: Evaluation) => void;
 }
