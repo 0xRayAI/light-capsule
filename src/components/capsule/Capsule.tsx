@@ -18,6 +18,8 @@ import {
   LIGHT_SECONDS,
   VORTEX_THRESHOLD,
   activityFromFlux,
+  departureOf,
+  streamStatus,
   flareClass,
   formatDuration,
   panelReadout,
@@ -149,7 +151,9 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
     }),
     [noaa.data, latest],
   );
-  const onSun = paused ? null : (activeEval ?? null);
+  // Only a replayed capsule carries the Sun back to its own snapshot. Live and waiting ticks show NOAA now.
+  const replayOnSun = !paused && active?.mode === "replay" ? (activeEval ?? null) : null;
+  const onSun = replayOnSun;
   const streamSolar = useMemo(() => solarOnStream(onSun, liveSolar), [onSun, liveSolar]);
   const readings: SunReadings = useMemo(() => {
     const series = noaa.data?.series ?? [];
@@ -216,16 +220,18 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   }, [paused]);
 
   useEffect(() => {
-    // Beams stay on the live GOES reading. The event snapshot is the panel, not the continuous sun.
-    if (liveSolar.xrayLong === null) return;
+    // During a replay the Sun wears that capsule's own snapshot; otherwise it shows the live GOES reading.
+    const beams = replayOnSun ? streamSolar : null;
+    const long = beams?.xrayLong ?? liveSolar.xrayLong;
+    if (long === null) return;
     engineRef.current?.setSolar({
-      xrayLong: liveSolar.xrayLong,
-      xrayShort: liveSolar.xrayShort,
-      kp: liveSolar.kp ?? 2,
-      spectralIndex: latest?.solar.spectralIndex ?? null,
-      activity: activityFromFlux(liveSolar.xrayLong),
+      xrayLong: long,
+      xrayShort: beams ? beams.xrayShort : liveSolar.xrayShort,
+      kp: (beams ? beams.kp : liveSolar.kp) ?? 2,
+      spectralIndex: (beams ? beams.spectralIndex : null) ?? latest?.solar.spectralIndex ?? null,
+      activity: beams?.activity ?? activityFromFlux(long),
     });
-  }, [liveSolar, latest]);
+  }, [liveSolar, latest, replayOnSun, streamSolar]);
 
   const sealsRef = useRef<Record<string, { seal: Seal; note: string }>>({});
   const [seals, setSeals] = useState(sealsRef.current);
@@ -376,16 +382,20 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   else if (paused) status = "Still view · live stream paused on screen";
   else if (activeEval && active) {
     const v = VERDICT_META[activeEval.verdict].short + (activeEval.isVortex ? " + vortex" : "");
-    if (active.mode === "live") status = `Live now · new evaluation · ${v}`;
-    else if (active.mode === "demo") status = `Simulated evaluation · ${v}`;
-    else
-      status = active.total
-        ? `Replay ${active.index}/${active.total} · ${utcStamp(activeEval.time, false)} · ${v}`
-        : `Replay · ${utcStamp(activeEval.time, false)} · ${v}`;
+    status = streamStatus(
+      active.mode,
+      active.index,
+      active.total,
+      utcStamp(activeEval.time, false),
+      v,
+    );
   } else if (dynamoState === "ready") status = "Live · waiting for the next evaluation";
 
   const isLive = !paused && dynamoState === "ready" && !dynamoStale;
-  const leftSun = utcTime(now - LIGHT_SECONDS * 1000);
+  // The departure clock follows the replayed capsule's own emission time, and is live otherwise.
+  const departedAt = replayOnSun ? departureOf(replayOnSun) : now - LIGHT_SECONDS * 1000;
+  const leftSun = utcTime(departedAt);
+  const leftSunDate = utcDate(departedAt, true);
 
   const statusLine = (
     <div className="flex min-w-0 flex-col gap-1.5">
@@ -410,7 +420,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
           "Dynamo feed interrupted"
         ) : replayTally && !paused ? (
           <span data-testid="replay-tally">
-            This replay · {replayTally.pass} {replayTally.pass === 1 ? "proof" : "proofs"} ·{" "}
+            This capsule · {replayTally.pass} {replayTally.pass === 1 ? "proof" : "proofs"} ·{" "}
             {replayTally.vortex} {replayTally.vortex === 1 ? "vortex" : "vortexes"}
           </span>
         ) : lastProof ? (
@@ -484,9 +494,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
           <p className="eyebrow">Light departed the Sun</p>
           <p className="mt-1 font-mono text-[18px] tabular-nums text-primary">
             {leftSun}
-            <span className="ml-2 text-[11px] text-muted-foreground">
-              {utcDate(now - LIGHT_SECONDS * 1000, true)}
-            </span>
+            <span className="ml-2 text-[11px] text-muted-foreground">{leftSunDate}</span>
           </p>
         </div>
 
@@ -564,8 +572,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
       <div className="mobile-dock panel absolute inset-x-3 bottom-3 z-10 flex flex-col gap-3 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <p className="text-[13px] text-muted-foreground md:hidden">
           This light left the Sun at{" "}
-          <span className="font-mono tabular-nums text-primary">{leftSun}</span> ·{" "}
-          {utcDate(now - LIGHT_SECONDS * 1000, true)}
+          <span className="font-mono tabular-nums text-primary">{leftSun}</span> · {leftSunDate}
         </p>
         {statusLine}
         <div className="hidden sm:block">
@@ -588,7 +595,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
                 {flareClass(readings.xrayLong)}
               </span>
               <span className="mt-1 block truncate text-[12px] text-muted-foreground">
-                {readings.fromEvent ? "This evaluation" : "The Sun now"}
+                {readings.fromEvent ? "This capsule" : "The Sun now"}
               </span>
             </span>
           </button>
@@ -622,7 +629,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
             <SheetTitle>
               {sheet === "sun"
                 ? readings.fromEvent
-                  ? "This evaluation"
+                  ? "This capsule"
                   : "The Sun now"
                 : "Evaluations"}
             </SheetTitle>

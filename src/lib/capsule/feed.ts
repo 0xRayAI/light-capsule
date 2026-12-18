@@ -426,6 +426,53 @@ export function panelReadout(totals: Summary): PanelReadout {
   };
 }
 
+/** Age of the newest real evaluation, for "Last capsule <age> ago". Null when none is loaded. */
+export function lastCapsuleAge(evals: readonly Evaluation[], now: number): number | null {
+  let latest: number | null = null;
+  for (const e of evals) {
+    if (e.simulated) continue;
+    if (latest === null || e.time > latest) latest = e.time;
+  }
+  return latest === null ? null : Math.max(0, now - latest);
+}
+
+/** Span of the loaded real history, oldest evaluation to now, for "<span> window". */
+export function historyWindow(evals: readonly Evaluation[], now: number): number | null {
+  let oldest: number | null = null;
+  for (const e of evals) {
+    if (e.simulated) continue;
+    if (oldest === null || e.time < oldest) oldest = e.time;
+  }
+  return oldest === null ? null : Math.max(0, now - oldest);
+}
+
+export type StreamMode = "live" | "replay" | "demo";
+
+/**
+ * Status line for 03 / LIVE STREAM.
+ * A replayed evaluation is a past capsule: "Last capsule 4/10 · <local time> · <verdict>".
+ * A fresh arrival plays as "Live capsule · <verdict>".
+ */
+export function streamStatus(
+  mode: StreamMode,
+  index: number,
+  total: number,
+  stamp: string,
+  verdict: string,
+): string {
+  if (mode === "live") return "Live capsule · " + verdict;
+  if (mode === "demo") return "Simulated evaluation · " + verdict;
+  return total
+    ? "Last capsule " + index + "/" + total + " · " + stamp + " · " + verdict
+    : "Last capsule · " + stamp + " · " + verdict;
+}
+
+/** The moment light left the Sun for an evaluation: its emission time, else observation minus travel. */
+export function departureOf(e: Evaluation): number {
+  if (e.emittedAt !== null) return e.emittedAt;
+  return (e.observedAt ?? e.time) - e.lightSeconds * 1000;
+}
+
 /**
  * Latest planetary Kp. NOAA has served this file both as rows
  * (`[["time_tag","Kp",...],["2026-...","2.33",...]]`) and as objects (`[{time_tag, Kp}]`).

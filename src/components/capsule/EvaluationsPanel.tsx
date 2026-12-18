@@ -2,6 +2,8 @@ import { Sparkles } from "lucide-react";
 
 import {
   formatDuration,
+  historyWindow,
+  lastCapsuleAge,
   panelReadout,
   utcStamp,
   type Evaluation,
@@ -67,11 +69,12 @@ export function EvaluationsPanel({
   const shown = evaluations.filter((e) => matchesFilter(e, filter));
   const readout = panelReadout(totals);
   const pct = (n: number) => (readout.evaluated ? `${(n / readout.evaluated) * 100}%` : "0%");
-  const oldest = evaluations.reduce<number | null>(
-    (min, e) => (min === null || e.time < min ? e.time : min),
-    null,
-  );
-  const windowText = oldest !== null ? `last ${formatDuration(now - oldest)}` : "";
+  // Headline: how long ago the newest capsule arrived. Ticks with `now` every second.
+  const lastAge = state === "ready" ? lastCapsuleAge(evaluations, now) : null;
+  const lastText = lastAge === null ? "" : `Last capsule ${formatDuration(lastAge)} ago`;
+  // Secondary: the span of loaded history, shown in the muted caption under the verdict bar.
+  const span = state === "ready" ? historyWindow(evaluations, now) : null;
+  const windowText = span === null ? "" : `${formatDuration(span)} window`;
 
   return (
     <section aria-labelledby="evals-title" className="flex min-h-0 flex-1 flex-col gap-4">
@@ -79,7 +82,9 @@ export function EvaluationsPanel({
         <h2 id="evals-title" className="eyebrow">
           Evaluations
         </h2>
-        <p className="font-mono text-[11px] text-muted-foreground">{windowText}</p>
+        <p className="font-mono text-[11px] text-muted-foreground" data-testid="last-capsule">
+          {lastText}
+        </p>
       </header>
 
       <div className="grid grid-cols-3 gap-3">
@@ -109,6 +114,7 @@ export function EvaluationsPanel({
           <span className="bg-reject" style={{ width: pct(readout.bar.reject) }} />
         </div>
         <p className="mt-2 text-[12px] text-muted-foreground">
+          {windowText ? <span data-testid="history-window">{windowText}. </span> : null}
           {sessionNew > 0 ? (
             <span className="text-foreground">{sessionNew} new since you arrived. </span>
           ) : null}

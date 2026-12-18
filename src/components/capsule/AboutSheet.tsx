@@ -132,10 +132,11 @@ export function AboutSheet({
               Each pass of the live stream starts at the history before that replay and counts up
               with every tick, in the same order as the proposals. The next pass does it again and
               does not go past the loaded evaluations. A live evaluation raises the total when it
-              plays. The solar numbers on the left follow that evaluation's own snapshot. The
-              six-hour GOES chart and the clock of light leaving the Sun stay live, because those
-              are not stored on each evaluation. Still view holds the numbers where the stream
-              stopped, without the count-up animation.
+              plays. While a past capsule replays, the solar numbers, the Sun itself, and the clock
+              of light leaving the Sun follow that capsule's own snapshot and the moment its light
+              left. A fresh live evaluation, or a wait for the next one, shows the Sun now. The
+              six-hour GOES chart stays live, and its marker moves to the capsule being replayed.
+              Still view holds the numbers where the stream stopped, without the count-up animation.
             </p>
           </section>
 

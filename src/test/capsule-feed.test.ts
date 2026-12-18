@@ -8,6 +8,10 @@ import {
   flareClass,
   addNewTotals,
   countUpTotals,
+  streamStatus,
+  lastCapsuleAge,
+  historyWindow,
+  departureOf,
   normalizeEntry,
   mostRecentRun,
   panelReadout,
@@ -448,5 +452,68 @@ describe("stream panels", () => {
     expect(seriesMark(series, 3_000)).toBe(3_000);
     expect(seriesMark(series, 500)).toBeNull();
     expect(seriesMark(series, null)).toBeNull();
+  });
+});
+
+describe("capsule naming and departure clock", () => {
+  const mk = (minutes: number, simulated = false) => {
+    const e = normalizeEntry(
+      entry(
+        {
+          evaluatedAtMs: Date.UTC(2026, 11, 15, 12, minutes),
+          fullBox7DVerdict: "PASS",
+          solarProvenance: {
+            observationTime: `2026-12-15T12:${String(minutes).padStart(2, "0")}:00.000Z`,
+            values: { xrayLong: 1e-7 },
+          },
+        },
+        `capsule-${minutes}`,
+      ),
+    );
+    return simulated ? { ...e, simulated: true } : e;
+  };
+
+  it("reports the age of the newest real capsule, and nothing when none is loaded", () => {
+    const rows = [mk(12), mk(5), mk(1)];
+    const newest = Math.max(...rows.map((e) => e.time));
+    expect(lastCapsuleAge(rows, newest + 2 * 60_000)).toBe(2 * 60_000);
+    expect(lastCapsuleAge(rows, newest + 3 * 60_000)).toBe(3 * 60_000);
+    expect(lastCapsuleAge([], newest)).toBeNull();
+    expect(lastCapsuleAge([mk(20, true)], newest)).toBeNull();
+    // A clock slightly behind the feed never shows a negative age.
+    expect(lastCapsuleAge(rows, newest - 5_000)).toBe(0);
+  });
+
+  it("reports the loaded history span from the oldest real capsule", () => {
+    const rows = [mk(12), mk(5), mk(1)];
+    const oldest = Math.min(...rows.map((e) => e.time));
+    const now = oldest + 16 * 3_600_000 + 8 * 60_000;
+    expect(historyWindow(rows, now)).toBe(16 * 3_600_000 + 8 * 60_000);
+    expect(historyWindow([mk(1, true), ...rows], now)).toBe(historyWindow(rows, now));
+    expect(historyWindow([], now)).toBeNull();
+  });
+
+  it("names a replayed capsule Last capsule and a fresh arrival Live capsule", () => {
+    expect(streamStatus("replay", 4, 10, "12:04", "proof")).toBe(
+      "Last capsule 4/10 · 12:04 · proof",
+    );
+    expect(streamStatus("replay", 0, 0, "12:04", "reject")).toBe("Last capsule · 12:04 · reject");
+    expect(streamStatus("live", 0, 0, "12:04", "proof")).toBe("Live capsule · proof");
+    expect(streamStatus("demo", 0, 0, "12:04", "proof")).toBe("Simulated evaluation · proof");
+    // Once the live capsule has played, the next replayed tick reads Last capsule again.
+    expect(streamStatus("replay", 1, 10, "12:01", "proof")).toMatch(/^Last capsule 1\/10/);
+  });
+
+  it("uses the capsule's own emission time for the departure clock", () => {
+    const e = mk(7);
+    const emitted = e.time - 499_000;
+    expect(departureOf({ ...e, emittedAt: emitted })).toBe(emitted);
+    expect(departureOf({ ...e, emittedAt: null })).toBe(
+      (e.observedAt ?? e.time) - e.lightSeconds * 1000,
+    );
+    const other = mk(2);
+    expect(departureOf({ ...other, emittedAt: other.time - 500_000 })).not.toBe(
+      departureOf({ ...e, emittedAt: emitted }),
+    );
   });
 });

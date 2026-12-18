@@ -174,7 +174,7 @@ export function SunPanel({ readings, now }: { readings: SunReadings; now: number
     <section aria-labelledby="sun-now-title" className="flex flex-col gap-4">
       <header className="flex flex-col gap-1">
         <h2 id="sun-now-title" className="eyebrow" data-testid="sun-headline">
-          {fromEvent ? "This evaluation" : "The Sun now"}
+          {fromEvent ? "This capsule" : "The Sun now"}
         </h2>
         <p
           className={cn("font-mono text-[11px]", stale ? "text-revise" : "text-muted-foreground")}
@@ -218,7 +218,7 @@ export function SunPanel({ readings, now }: { readings: SunReadings; now: number
       </div>
       {markAt !== null ? (
         <p className="-mt-2 font-mono text-[10px] text-muted-foreground">
-          Live GOES chart · marker is this evaluation
+          Live GOES chart · marker is this capsule
         </p>
       ) : null}
 
