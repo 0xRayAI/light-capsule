@@ -110,9 +110,10 @@ export function normalizeEntry(raw: unknown): Evaluation {
     reason: str(r["hammerReason"]),
     tdf,
     hash,
-    pin: sp["observationTimes"] != null && sp["values"] != null
-      ? { observationTimes: sp["observationTimes"], values: sp["values"] }
-      : null,
+    pin:
+      sp["observationTimes"] != null && sp["values"] != null
+        ? { observationTimes: sp["observationTimes"], values: sp["values"] }
+        : null,
     observedAt: parseInstant(sp["observationTime"]),
     emittedAt: parseInstant(sp["emissionTime"]),
     lightSeconds: num(sp["lightTimeSeconds"]) ?? LIGHT_SECONDS,
@@ -208,7 +209,12 @@ export function addNewTotals(base: Summary, fresh: readonly Evaluation[]): Summa
     revise: base.revise + added.revise,
     reject: base.reject + added.reject,
     vortex: base.vortex + added.vortex,
-    from: base.from === null ? added.from : added.from === null ? base.from : Math.min(base.from, added.from),
+    from:
+      base.from === null
+        ? added.from
+        : added.from === null
+          ? base.from
+          : Math.min(base.from, added.from),
     to: base.to === null ? added.to : added.to === null ? base.to : Math.max(base.to, added.to),
   };
 }
@@ -233,13 +239,132 @@ export function accumulateTotals(
   return { totals: addNewTotals(previous, fresh), fresh };
 }
 
+/**
+ * Totals for one position of the live stream.
+ *
+ * `replay` is oldest first, the slice `03 / LIVE STREAM` is playing.
+ * `shown` is how many of that slice this pass has played. `0` is the
+ * history before the slice. Each later step adds that event.
+ * The next pass passes `shown` from the start again, so the panels move
+ * on every tick and still cannot pass the unique rows in `history`.
+ *
+ * `pendingLive` rows are already in `history` but have not played. They stay
+ * out until the live tick removes them. `showingLive` then shows every unique
+ * real row that is no longer waiting, which is how a new evaluation raises
+ * the total on the same tick as its card.
+ */
+export function streamPanelTotals(
+  history: readonly Evaluation[],
+  replay: readonly Evaluation[],
+  shown: number,
+  pendingLive: readonly Evaluation[] = [],
+  showingLive = false,
+): Summary {
+  const pending = new Set<string>();
+  for (const e of pendingLive) {
+    if (!e.simulated) pending.add(e.key);
+  }
+  const seen = new Set<string>();
+  const real: Evaluation[] = [];
+  for (const e of history) {
+    if (e.simulated || pending.has(e.key) || seen.has(e.key)) continue;
+    seen.add(e.key);
+    real.push(e);
+  }
+  if (showingLive) return summarize(real);
+
+  const replayKeys = new Set(replay.map((e) => e.key));
+  const prior = real.filter((e) => !replayKeys.has(e.key));
+  const count = Math.max(0, Math.min(shown, replay.length));
+  const have = new Set(prior.map((e) => e.key));
+  const prefix: Evaluation[] = [];
+  for (const e of replay.slice(0, count)) {
+    if (e.simulated || pending.has(e.key) || have.has(e.key)) continue;
+    have.add(e.key);
+    prefix.push(e);
+  }
+  return summarize([...prior, ...prefix]);
+}
+
+export interface LiveSolar {
+  xrayLong: number | null;
+  xrayShort: number | null;
+  kp: number | null;
+  observedAt: number | null;
+}
+
+export interface StreamSolar {
+  xrayLong: number | null;
+  xrayShort: number | null;
+  kp: number | null;
+  spectralIndex: number | null;
+  activity: string | null;
+  observedAt: number | null;
+  /** The evaluation on the Sun stored these bands. Missing bands stay on the live reading. */
+  xrayLongFromEvent: boolean;
+  xrayShortFromEvent: boolean;
+  kpFromEvent: boolean;
+  spectralFromEvent: boolean;
+}
+
+/**
+ * Solar numbers for the panel. An evaluation on the Sun contributes only the
+ * bands its own snapshot stored. NOAA's live 6-hour series is not a per-event
+ * history, so this does not invent a point on that chart.
+ */
+export function solarOnStream(event: Evaluation | null, live: LiveSolar): StreamSolar {
+  if (!event) {
+    return {
+      xrayLong: live.xrayLong,
+      xrayShort: live.xrayShort,
+      kp: live.kp,
+      spectralIndex: null,
+      activity: null,
+      observedAt: live.observedAt,
+      xrayLongFromEvent: false,
+      xrayShortFromEvent: false,
+      kpFromEvent: false,
+      spectralFromEvent: false,
+    };
+  }
+  const xrayLongFromEvent = event.solar.xrayLong !== null;
+  const xrayShortFromEvent = event.solar.xrayShort !== null;
+  const kpFromEvent = event.solar.kp !== null;
+  return {
+    xrayLong: xrayLongFromEvent ? event.solar.xrayLong : live.xrayLong,
+    xrayShort: xrayShortFromEvent ? event.solar.xrayShort : live.xrayShort,
+    kp: kpFromEvent ? event.solar.kp : live.kp,
+    spectralIndex: event.solar.spectralIndex,
+    activity: event.solar.activity,
+    observedAt: event.observedAt ?? event.time,
+    xrayLongFromEvent,
+    xrayShortFromEvent,
+    kpFromEvent,
+    spectralFromEvent: event.solar.spectralIndex !== null,
+  };
+}
+
+/** A mark on the live GOES series only when that series actually covers `at`. */
+export function seriesMark(series: readonly FluxPoint[], at: number | null): number | null {
+  const first = series[0];
+  const last = series.at(-1);
+  if (at === null || !first || !last || series.length < 2) return null;
+  if (at < first.t || at > last.t) return null;
+  return at;
+}
+
 /** Presentation-only count-up; never overshoots or changes the real target. */
 export function countUpTotals(start: Summary, target: Summary, fraction: number): Summary {
   const t = Math.max(0, Math.min(1, fraction));
   const count = (a: number, b: number) => Math.round(a + (b - a) * t);
-  return { ...target, total: count(start.total, target.total), pass: count(start.pass, target.pass),
-    revise: count(start.revise, target.revise), reject: count(start.reject, target.reject),
-    vortex: count(start.vortex, target.vortex) };
+  return {
+    ...target,
+    total: count(start.total, target.total),
+    pass: count(start.pass, target.pass),
+    revise: count(start.revise, target.revise),
+    reject: count(start.reject, target.reject),
+    vortex: count(start.vortex, target.vortex),
+  };
 }
 
 /**
@@ -249,6 +374,56 @@ export function countUpTotals(start: Summary, target: Summary, fraction: number)
 export function replayProgress(evals: readonly Evaluation[], shown: number): Summary {
   const count = Math.max(0, Math.min(shown, evals.length));
   return summarize(evals.slice(evals.length - count));
+}
+
+/**
+ * Totals of the prefix a replay has shown.
+ * `replay` is oldest first, the same order the player emits proposals.
+ * `shown` 0 is the beginning of the pass.
+ */
+export function replayPlayed(replay: readonly Evaluation[], shown: number): Summary {
+  const count = Math.max(0, Math.min(shown, replay.length));
+  return summarize(replay.slice(0, count));
+}
+
+/** Figures for every numbers panel. One object, so the surfaces cannot drift. */
+export interface PanelReadout {
+  proofs: number;
+  vortexes: number;
+  evaluated: number;
+  chips: {
+    all: number;
+    pass: number;
+    revise: number;
+    reject: number;
+    vortex: number;
+  };
+  /** Verdict segments. These add up to `evaluated`. Vortexes overlap them. */
+  bar: {
+    pass: number;
+    revise: number;
+    reject: number;
+  };
+}
+
+export function panelReadout(totals: Summary): PanelReadout {
+  return {
+    proofs: totals.pass,
+    vortexes: totals.vortex,
+    evaluated: totals.total,
+    chips: {
+      all: totals.total,
+      pass: totals.pass,
+      revise: totals.revise,
+      reject: totals.reject,
+      vortex: totals.vortex,
+    },
+    bar: {
+      pass: totals.pass,
+      revise: totals.revise,
+      reject: totals.reject,
+    },
+  };
 }
 
 /**

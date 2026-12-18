@@ -1,6 +1,12 @@
 import { Sparkles } from "lucide-react";
 
-import { formatDuration, utcStamp, type Evaluation, type Summary } from "@/lib/capsule/feed";
+import {
+  formatDuration,
+  panelReadout,
+  utcStamp,
+  type Evaluation,
+  type Summary,
+} from "@/lib/capsule/feed";
 import { cn } from "@/lib/utils";
 
 import { VerdictBadge } from "./verdict";
@@ -33,7 +39,8 @@ const FILTER_LABEL: Record<Filter, string> = {
 
 interface Props {
   evaluations: Evaluation[];
-  summary: Summary;
+  /** The shared stream total. Stats, the bar, and the filter chips all read it. */
+  totals: Summary;
   filter: Filter;
   onFilter: (f: Filter) => void;
   onSelect: (e: Evaluation) => void;
@@ -41,15 +48,13 @@ interface Props {
   sessionNew: number;
   now: number;
   state: "loading" | "ready" | "error";
-  /** Animated real totals, independent of replay position. */
-  displayedTotals: Summary;
   /** The evaluation currently shown on the Sun. */
   onAir: Evaluation | null;
 }
 
 export function EvaluationsPanel({
   evaluations,
-  summary,
+  totals,
   filter,
   onFilter,
   onSelect,
@@ -57,19 +62,16 @@ export function EvaluationsPanel({
   sessionNew,
   now,
   state,
-  displayedTotals,
   onAir,
 }: Props) {
   const shown = evaluations.filter((e) => matchesFilter(e, filter));
-  const counts: Record<Filter, number> = {
-    all: summary.total,
-    pass: summary.pass,
-    revise: summary.revise,
-    reject: summary.reject,
-    vortex: summary.vortex,
-  };
-  const pct = (n: number) => (summary.total ? `${(n / summary.total) * 100}%` : "0%");
-  const windowText = summary.from !== null ? `last ${formatDuration(now - summary.from)}` : "";
+  const readout = panelReadout(totals);
+  const pct = (n: number) => (readout.evaluated ? `${(n / readout.evaluated) * 100}%` : "0%");
+  const oldest = evaluations.reduce<number | null>(
+    (min, e) => (min === null || e.time < min ? e.time : min),
+    null,
+  );
+  const windowText = oldest !== null ? `last ${formatDuration(now - oldest)}` : "";
 
   return (
     <section aria-labelledby="evals-title" className="flex min-h-0 flex-1 flex-col gap-4">
@@ -81,40 +83,63 @@ export function EvaluationsPanel({
       </header>
 
       <div className="grid grid-cols-3 gap-3">
-        <Stat value={displayedTotals.pass} label="Proofs" tone="text-pass" pending={state !== "ready"} />
-        <Stat value={displayedTotals.vortex} label="Vortexes" tone="text-vortex" pending={state !== "ready"} />
-        <Stat value={displayedTotals.total} label="Evaluated" tone="text-foreground" pending={state !== "ready"} />
+        <Stat value={readout.proofs} label="Proofs" tone="text-pass" pending={state !== "ready"} />
+        <Stat
+          value={readout.vortexes}
+          label="Vortexes"
+          tone="text-vortex"
+          pending={state !== "ready"}
+        />
+        <Stat
+          value={readout.evaluated}
+          label="Evaluated"
+          tone="text-foreground"
+          pending={state !== "ready"}
+        />
       </div>
 
       <div>
         <div
           className="flex h-1.5 overflow-hidden rounded-full bg-input"
           role="img"
-          aria-label={`${summary.pass} pass, ${summary.revise} need revision, ${summary.reject} rejected`}
+          aria-label={`${readout.bar.pass} pass, ${readout.bar.revise} need revision, ${readout.bar.reject} rejected`}
         >
-          <span className="bg-pass" style={{ width: pct(summary.pass) }} />
-          <span className="bg-revise" style={{ width: pct(summary.revise) }} />
-          <span className="bg-reject" style={{ width: pct(summary.reject) }} />
+          <span className="bg-pass" style={{ width: pct(readout.bar.pass) }} />
+          <span className="bg-revise" style={{ width: pct(readout.bar.revise) }} />
+          <span className="bg-reject" style={{ width: pct(readout.bar.reject) }} />
         </div>
         <p className="mt-2 text-[12px] text-muted-foreground">
           {sessionNew > 0 ? (
-            <span className="text-foreground">
-              {sessionNew} new since you arrived.{" "}
-            </span>
+            <span className="text-foreground">{sessionNew} new since you arrived. </span>
           ) : null}
-          Loaded history plus new evaluations. Replays never change these totals.
+          Each replay pass starts from the history before it and counts up with the live stream. The
+          numbers do not go past the loaded evaluations. A live evaluation raises that total when it
+          plays.
         </p>
         {onAir ? (
-          <div className="mt-3 rounded-md border border-primary/40 bg-accent/50 px-3 py-2.5" data-testid="on-air">
+          <div
+            className="mt-3 rounded-md border border-primary/40 bg-accent/50 px-3 py-2.5"
+            data-testid="on-air"
+          >
             <div className="flex items-center gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-primary">On the Sun now</span>
-              <time className="ml-auto font-mono text-[11px] tabular-nums text-muted-foreground">{utcStamp(onAir.time)}</time>
+              <span className="font-mono text-[10px] uppercase tracking-widest text-primary">
+                On the Sun now
+              </span>
+              <time className="ml-auto font-mono text-[11px] tabular-nums text-muted-foreground">
+                {utcStamp(onAir.time)}
+              </time>
             </div>
             <div className="mt-1.5 flex items-center gap-2">
               <VerdictBadge verdict={onAir.verdict} />
-              {onAir.isVortex ? <span className="font-mono text-[11px] text-vortex">vortex {onAir.vortexAlignment.toFixed(2)}</span> : null}
+              {onAir.isVortex ? (
+                <span className="font-mono text-[11px] text-vortex">
+                  vortex {onAir.vortexAlignment.toFixed(2)}
+                </span>
+              ) : null}
             </div>
-            <p className="mt-1.5 line-clamp-1 text-[13px] text-foreground/90">{onAir.proposal || "Untitled proposal"}</p>
+            <p className="mt-1.5 line-clamp-1 text-[13px] text-foreground/90">
+              {onAir.proposal || "Untitled proposal"}
+            </p>
           </div>
         ) : null}
       </div>
@@ -133,21 +158,30 @@ export function EvaluationsPanel({
                 : "border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground",
             )}
           >
-            {FILTER_LABEL[f]} {state === "ready" ? <span className="tabular-nums opacity-70">{counts[f]}</span> : null}
+            {FILTER_LABEL[f]}{" "}
+            {state === "ready" ? (
+              <span className="tabular-nums opacity-70" data-testid={`filter-${f}`}>
+                {readout.chips[f]}
+              </span>
+            ) : null}
           </button>
         ))}
       </div>
 
       <div className="thin-scroll -mx-2 min-h-0 flex-1 overflow-y-auto px-2">
         {state === "loading" ? (
-          <p className="py-8 text-center text-[13px] text-muted-foreground">Listening for Dynamo…</p>
+          <p className="py-8 text-center text-[13px] text-muted-foreground">
+            Listening for Dynamo…
+          </p>
         ) : state === "error" && evaluations.length === 0 ? (
           <p className="py-8 text-center text-[13px] text-muted-foreground">
-            Dynamo can't be reached right now. The Sun above is still live from NOAA; evaluations will appear when the
-            feed returns.
+            Dynamo can't be reached right now. The Sun above is still live from NOAA; evaluations
+            will appear when the feed returns.
           </p>
         ) : shown.length === 0 ? (
-          <p className="py-8 text-center text-[13px] text-muted-foreground">Nothing matches this filter yet.</p>
+          <p className="py-8 text-center text-[13px] text-muted-foreground">
+            Nothing matches this filter yet.
+          </p>
         ) : (
           <ul className="flex flex-col gap-1">
             {shown.map((e) => (
@@ -162,7 +196,10 @@ export function EvaluationsPanel({
                   )}
                 >
                   <div className="flex items-center gap-2">
-                    <time dateTime={new Date(e.time).toISOString()} className="font-mono text-[12px] tabular-nums text-muted-foreground">
+                    <time
+                      dateTime={new Date(e.time).toISOString()}
+                      className="font-mono text-[12px] tabular-nums text-muted-foreground"
+                    >
                       {utcStamp(e.time)}
                     </time>
                     <VerdictBadge verdict={e.verdict} />
@@ -174,7 +211,9 @@ export function EvaluationsPanel({
                       </span>
                     ) : null}
                     {activeKey === e.key ? (
-                      <span className="ml-auto font-mono text-[10px] uppercase tracking-widest text-primary">on the Sun</span>
+                      <span className="ml-auto font-mono text-[10px] uppercase tracking-widest text-primary">
+                        on the Sun
+                      </span>
                     ) : null}
                   </div>
                   <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-foreground/90">
@@ -190,13 +229,26 @@ export function EvaluationsPanel({
   );
 }
 
-function Stat({ value, label, tone, pending }: { value: number; label: string; tone: string; pending: boolean }) {
+function Stat({
+  value,
+  label,
+  tone,
+  pending,
+}: {
+  value: number;
+  label: string;
+  tone: string;
+  pending: boolean;
+}) {
   return (
     <div>
-      <p data-testid={`stat-${label.toLowerCase()}`} className={cn("font-display text-5xl leading-none tabular-nums", tone)}>{pending ? "–" : value}</p>
-      <p className="mt-1.5 text-[12px] text-muted-foreground">
-        {label}
+      <p
+        data-testid={`stat-${label.toLowerCase()}`}
+        className={cn("font-display text-5xl leading-none tabular-nums", tone)}
+      >
+        {pending ? "–" : value}
       </p>
+      <p className="mt-1.5 text-[12px] text-muted-foreground">{label}</p>
     </div>
   );
 }

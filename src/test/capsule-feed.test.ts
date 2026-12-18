@@ -10,7 +10,12 @@ import {
   countUpTotals,
   normalizeEntry,
   mostRecentRun,
+  panelReadout,
+  replayPlayed,
   replaySinceLast,
+  seriesMark,
+  solarOnStream,
+  streamPanelTotals,
   summarize,
   RUN_GAP_MS,
   parseHistory,
@@ -56,7 +61,11 @@ describe("history", () => {
       entry({ fullBox7DVerdict: "PASS", vortexAlignment: 0.9 }, "a", "2026-12-15T12:03:00.000Z"),
       entry({ fullBox7DVerdict: "REJECT", vortexAlignment: 0.1 }, "b", "2026-12-15T12:02:00.000Z"),
       entry({ fullBox7DVerdict: "REJECT", vortexAlignment: 0.1 }, "b", "2026-12-15T12:02:00.000Z"),
-      entry({ fullBox7DVerdict: "NEEDS_REVISION", vortexAlignment: 0.8 }, "c", "2026-12-15T12:01:00.000Z"),
+      entry(
+        { fullBox7DVerdict: "NEEDS_REVISION", vortexAlignment: 0.8 },
+        "c",
+        "2026-12-15T12:01:00.000Z",
+      ),
     ],
   };
 
@@ -81,17 +90,28 @@ describe("history", () => {
 });
 
 describe("latest run", () => {
-  const at = (minutes: number, verdict = "PASS") => normalizeEntry(entry(
-    { evaluatedAtMs: Date.UTC(2026, 11, 15, 12, minutes), fullBox7DVerdict: verdict },
-    `proposal-${minutes}`,
-  ));
+  const at = (minutes: number, verdict = "PASS") =>
+    normalizeEntry(
+      entry(
+        { evaluatedAtMs: Date.UTC(2026, 11, 15, 12, minutes), fullBox7DVerdict: verdict },
+        `proposal-${minutes}`,
+      ),
+    );
 
   it("replays only the newest close-together cluster, keeping full history intact", () => {
     const history = [at(45), at(43, "REJECT"), at(40), at(20), at(18)];
-    expect(mostRecentRun(history).map((e) => e.proposal)).toEqual(["proposal-45", "proposal-43", "proposal-40"]);
+    expect(mostRecentRun(history).map((e) => e.proposal)).toEqual([
+      "proposal-45",
+      "proposal-43",
+      "proposal-40",
+    ]);
     expect(summarize(history).total).toBe(5);
     expect(replayProgress(mostRecentRun(history), 0).total).toBe(0);
-    expect(replayProgress(mostRecentRun(history), 2)).toMatchObject({ total: 2, pass: 1, reject: 1 });
+    expect(replayProgress(mostRecentRun(history), 2)).toMatchObject({
+      total: 2,
+      pass: 1,
+      reject: 1,
+    });
   });
 
   it("includes the ten-minute boundary but excludes larger gaps", () => {
@@ -222,7 +242,6 @@ describe("NOAA readings", () => {
   });
 });
 
-
 describe("feed instants", () => {
   it("reads a zoneless clock as UTC, and keeps offsets that are already present", () => {
     const utc = Date.UTC(2026, 11, 14, 23, 59, 30);
@@ -231,7 +250,10 @@ describe("feed instants", () => {
     expect(parseInstant("2026-12-14T23:59:30.000Z")).toBe(utc);
     expect(parseInstant("2026-12-15 09:00:00.000")).toBe(Date.UTC(2026, 11, 15, 9, 0, 0));
     expect(parseInstant("2026-12-14T17:59:30-06:00")).toBe(utc);
-    expect(parseXray([{ energy: "0.1-0.8nm", flux: 1.4e-7, time_tag: "2026-12-14T23:59:30" }]).observedAt).toBe(utc);
+    expect(
+      parseXray([{ energy: "0.1-0.8nm", flux: 1.4e-7, time_tag: "2026-12-14T23:59:30" }])
+        .observedAt,
+    ).toBe(utc);
   });
 });
 
@@ -252,7 +274,9 @@ describe("real-data-only counters", () => {
   it("increments only unseen evaluations and holds through repeated polls or replays", () => {
     const seen = new Set(loaded.map((e) => e.key));
     const baseline = summarize(loaded);
-    const fresh = normalizeEntry(entry({ fullBox7DVerdict: "PASS", vortexAlignment: 0.8 }, "fresh"));
+    const fresh = normalizeEntry(
+      entry({ fullBox7DVerdict: "PASS", vortexAlignment: 0.8 }, "fresh"),
+    );
     // Upstream dropped the oldest row: the baseline must not fall back.
     const poll = [fresh, loaded[0]!];
     const next = addNewTotals(baseline, takeNew(poll, seen));
@@ -266,5 +290,163 @@ describe("real-data-only counters", () => {
   it("never adds simulated bursts to real totals", () => {
     const simulated = { ...loaded[0]!, simulated: true };
     expect(addNewTotals(summarize(loaded), [simulated])).toEqual(summarize(loaded));
+  });
+});
+
+describe("stream panels", () => {
+  const row = (
+    minutes: number,
+    verdict = "PASS",
+    alignment = 0.2,
+    solar: Record<string, unknown> = {},
+  ) =>
+    normalizeEntry(
+      entry(
+        {
+          evaluatedAtMs: Date.UTC(2026, 11, 15, 12, minutes),
+          fullBox7DVerdict: verdict,
+          vortexAlignment: alignment,
+          solarProvenance: {
+            observationTime: `2026-12-15T12:${String(minutes).padStart(2, "0")}:00.000Z`,
+            values: {
+              xrayLong: 1e-7 * minutes,
+              xrayShort: 1e-9 * minutes,
+              kp: minutes / 10,
+              spectralIndex: minutes / 100,
+              activityLevel: "quiet",
+              ...solar,
+            },
+          },
+        },
+        `proposal-${minutes}`,
+      ),
+    );
+
+  // Newest first, as parseHistory returns. Twelve rows: two sit before the
+  // ten-evaluation replay, which plays oldest first.
+  const history = [
+    row(12, "PASS", 0.9),
+    row(11, "REJECT", 0.2),
+    row(10, "NEEDS_REVISION", 0.8),
+    row(9, "PASS", 0.1),
+    row(8, "REJECT", 0.9),
+    row(7, "PASS", 0.2),
+    row(6, "NEEDS_REVISION", 0.1),
+    row(5, "PASS", 0.8),
+    row(4, "REJECT", 0.2),
+    row(3, "PASS", 0.9),
+    row(2, "NEEDS_REVISION", 0.2),
+    row(1, "PASS", 0.1),
+  ];
+  const replay = replaySinceLast(history);
+  const prior = history.filter((e) => !replay.some((r) => r.key === e.key));
+  const at = (shown: number, rows = history, pending: typeof history = [], live = false) =>
+    streamPanelTotals(rows, replaySinceLast(rows), shown, pending, live);
+
+  it("counts pass 1 up from the history before the replay, matching each event", () => {
+    expect(replay).toHaveLength(10);
+    expect(replay[0]?.proposal).toBe("proposal-3");
+    expect(replay[9]?.proposal).toBe("proposal-12");
+    expect(at(0)).toEqual(summarize(prior));
+    expect(at(0).total).toBe(2);
+    replay.forEach((event, i) => {
+      const shown = i + 1;
+      const totals = at(shown);
+      expect(totals).toEqual(summarize([...prior, ...replay.slice(0, shown)]));
+      expect(totals.total).toBe(prior.length + shown);
+      expect(replayPlayed(replay, shown)).toEqual(summarize(replay.slice(0, shown)));
+      // The step adds that event's own verdict and vortex.
+      const before = at(i);
+      expect(totals.pass - before.pass).toBe(event.isProof ? 1 : 0);
+      expect(totals.vortex - before.vortex).toBe(event.isVortex ? 1 : 0);
+    });
+    expect(at(replay.length)).toEqual(summarize(history));
+  });
+
+  it("resets on pass 2 and counts the same stretch again without passing the true total", () => {
+    const pass1 = replay.map((_, i) => at(i + 1));
+    const pass2 = replay.map((_, i) => at(i + 1));
+    expect(pass2).toEqual(pass1);
+    expect(pass2[0]?.total).toBe(prior.length + 1);
+    expect(pass2.at(-1)?.total).toBe(history.length);
+    expect(at(99).total).toBe(history.length);
+    const doubled = [replay[0]!, replay[0]!, ...replay];
+    expect(streamPanelTotals(history, doubled, doubled.length).total).toBe(history.length);
+  });
+
+  it("raises the true total when a live evaluation plays, and not while it is still waiting", () => {
+    expect(at(replay.length).total).toBe(history.length);
+    const live = row(13, "PASS", 0.95);
+    const next = [live, ...history];
+    const waiting = streamPanelTotals(next, replaySinceLast(next), 0, [live], true);
+    expect(waiting).toEqual(summarize(history));
+    const played = streamPanelTotals(next, replaySinceLast(next), 0, [], true);
+    expect(played).toEqual(summarize(next));
+    expect(played.total).toBe(history.length + 1);
+    expect(played.pass).toBe(summarize(history).pass + 1);
+    // Playing the same live row again, once it is no longer pending, does not add a second time.
+    expect(
+      streamPanelTotals([live, live, ...history], replaySinceLast(next), 0, [], true).total,
+    ).toBe(played.total);
+  });
+
+  it("does not inflate when a poll drops older rows or repeats a row", () => {
+    const full = at(replay.length);
+    expect(full.total).toBe(history.length);
+    const shrunk = history.slice(0, 3);
+    const after = streamPanelTotals(shrunk, replaySinceLast(shrunk), 99, [], false);
+    expect(after).toEqual(summarize(shrunk));
+    expect(after.total).toBeLessThan(full.total);
+    const simulated = { ...replay[0]!, key: "simulated-row", simulated: true };
+    expect(streamPanelTotals([...history, simulated], replay, replay.length).total).toBe(
+      history.length,
+    );
+  });
+
+  it("keeps every numbers panel on one readout at each tick of a pass", () => {
+    for (let shown = 0; shown <= replay.length; shown++) {
+      const totals = at(shown);
+      const desktop = panelReadout(totals);
+      const phoneDock = panelReadout(totals);
+      const phoneSheet = panelReadout(totals);
+      expect(phoneDock).toEqual(desktop);
+      expect(phoneSheet).toEqual(desktop);
+      expect(desktop.chips).toEqual({
+        all: desktop.evaluated,
+        pass: desktop.proofs,
+        revise: totals.revise,
+        reject: totals.reject,
+        vortex: desktop.vortexes,
+      });
+      expect(desktop.bar.pass + desktop.bar.revise + desktop.bar.reject).toBe(desktop.evaluated);
+      expect(phoneDock.proofs).toBe(desktop.chips.pass);
+      expect(phoneDock.evaluated).toBe(desktop.chips.all);
+    }
+  });
+
+  it("uses an evaluation's own solar snapshot and does not invent a chart mark", () => {
+    const event = history[0]!;
+    const live = { xrayLong: 9e-6, xrayShort: 9e-8, kp: 4, observedAt: 1 };
+    const snap = solarOnStream(event, live);
+    expect(snap.xrayLong).toBe(event.solar.xrayLong);
+    expect(snap.xrayShort).toBe(event.solar.xrayShort);
+    expect(snap.kp).toBe(event.solar.kp);
+    expect(snap.spectralIndex).toBe(event.solar.spectralIndex);
+    expect(snap.xrayLongFromEvent).toBe(true);
+    expect(snap.observedAt).toBe(event.observedAt);
+    const quiet = solarOnStream(null, live);
+    expect(quiet.xrayLong).toBe(live.xrayLong);
+    expect(quiet.spectralIndex).toBeNull();
+    expect(quiet.xrayLongFromEvent).toBe(false);
+    const bare = { ...event, solar: { ...event.solar, xrayLong: null } };
+    expect(solarOnStream(bare, live).xrayLong).toBe(live.xrayLong);
+    expect(solarOnStream(bare, live).xrayLongFromEvent).toBe(false);
+    const series = [
+      { t: 1_000, flux: 1e-7 },
+      { t: 5_000, flux: 2e-7 },
+    ];
+    expect(seriesMark(series, 3_000)).toBe(3_000);
+    expect(seriesMark(series, 500)).toBeNull();
+    expect(seriesMark(series, null)).toBeNull();
   });
 });

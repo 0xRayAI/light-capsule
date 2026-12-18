@@ -17,7 +17,7 @@ Both are public, read-only and called directly from the browser.
 - A **vortex** is an evaluation with `vortexAlignment >= 0.75`.
 - A **green ring** means the stored NOAA snapshot hashes to `snapshotHash`. A row with no hash stays a hollow ring. A later NOAA change of that window is a note on the burst.
 - New chain seals are the Base registry `0x1758b2DBf3D050B76FF2B115082bfAdBCA6662d4` and `registry.0xrayai.near`.
-- Totals start with the loaded history and increase only for unseen real evaluations, retaining the baseline when upstream drops old rows. A shared count-up animates to those totals on opening and new data, never on replay; Still view and reduced motion show totals immediately. `?demo` bursts are never counted as real.
+- Totals follow the live stream on every pass. Each pass starts at the history before the current replay and counts up with each tick, then the next pass does it again without going past the loaded evaluations. A new live evaluation raises that total when it plays. A duplicate row or a poll that drops old rows does not inflate it. Desktop stats, the phone dock, the phone sheet, and the filter chips share that total. While an evaluation is on the Sun, the telemetry numbers show that row's own X-ray, Kp, and spectral snapshot; the six-hour GOES chart and the light-departure clock stay live. Still view holds the numbers without the count-up animation. `?demo` bursts are never counted as real.
 
 Add `?demo` to the address to simulate evaluations.
 
