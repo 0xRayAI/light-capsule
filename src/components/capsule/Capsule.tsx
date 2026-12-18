@@ -38,6 +38,7 @@ import {
   utcStamp,
   utcTime,
   type Evaluation,
+  type Summary,
   type Verdict,
 } from "@/lib/capsule/feed";
 import { cn } from "@/lib/utils";
@@ -132,6 +133,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const nudge = useRef<(() => void) | null>(null);
   const replayIndex = useRef(0);
   const liveSession = useRef(false);
+  const shownTotals = useRef<Summary | null>(null);
   // Structural sharing keeps `data` stable when a refetch changes nothing. Reading
   // `dataUpdatedAt` subscribes this render to that completed fetch.
   const historyUpdatedAt = history.dataUpdatedAt;
@@ -159,13 +161,19 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
     ];
     // Arm on this render, including the one where the new rows are first in `evaluations`.
     if (waiting.length > 0 || showingLive || holdLive.current) liveSession.current = true;
+    let loadedCount = 0;
+    const loadedIds = new Set<string>();
+    for (const evaluation of evaluations) {
+      if (evaluation.simulated || loadedIds.has(evaluation.key)) continue;
+      loadedIds.add(evaluation.key);
+      loadedCount += 1;
+    }
     const replayTotals = streamPanelTotals(evaluations, replayRun, streamed, waiting, false);
     if (!liveSession.current) return replayTotals;
-    return stablePanelTotals(
-      streamPanelTotals(evaluations, replayRun, streamed, waiting, true),
-      replayTotals,
-    );
+    const next = streamPanelTotals(evaluations, replayRun, streamed, waiting, true);
+    return stablePanelTotals(shownTotals.current, next, loadedCount);
   }, [demo, demoSummary, evaluations, pendingLive, replayRun, showingLive, streamed]);
+  shownTotals.current = summary;
   const displayedTotals = useCountUpTotals(summary, paused);
   const readout = panelReadout(displayedTotals);
   const latest = evaluations[0];

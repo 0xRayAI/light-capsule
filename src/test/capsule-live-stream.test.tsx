@@ -262,10 +262,12 @@ describe("live pulse stream", () => {
     expect(proofs()).toEqual([57]);
     expect(evaluated()).toEqual([100]);
 
-    // Thirty more leave 27 PASS in the same 100 slots. A frozen floor would still read 57.
+    // Thirty more leave 27 PASS in the same 100 slots. While they are still waiting the
+    // total stays put; once they have played, a frozen 57 would be the bug.
     publish(windowAt(133));
     view.rerender(<Capsule demo={false} filter="all" onFilter={() => {}} onExitDemo={() => {}} />);
-    expect(proofs()).toEqual([27]);
+    expect(proofs()).toEqual([57]);
+    expect(evaluated()).toEqual([100]);
     play(30);
     expect(proofs()).toEqual([27]);
     expect(evaluated()).toEqual([100]);

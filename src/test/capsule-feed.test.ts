@@ -547,8 +547,44 @@ describe("rapid live polls", () => {
     const restarted = streamPanelTotals(history, replay, 1, [], false);
     expect(restarted.total).toBe(91);
     expect(restarted.pass).toBeLessThan(loaded.pass);
-    expect(stablePanelTotals(loaded, restarted)).toEqual(loaded);
-    expect(panelReadout(stablePanelTotals(loaded, restarted)).evaluated).toBe(100);
+    expect(stablePanelTotals(loaded, restarted, history.length)).toEqual(loaded);
+    expect(panelReadout(stablePanelTotals(loaded, restarted, history.length)).evaluated).toBe(100);
+  });
+
+  it("updates a capped 100-row window once the new row plays, and does not rewind", () => {
+    const history = historyOf(100);
+    const full = summarize(history);
+    expect(full.total).toBe(100);
+    const oldest = history[history.length - 1]!;
+    const live = row(101, oldest.isProof ? "REJECT" : "PASS", oldest.isVortex ? 0.2 : 0.95);
+    expect(live.isProof).not.toBe(oldest.isProof);
+    expect(live.isVortex).not.toBe(oldest.isVortex);
+
+    const slid = [live, ...history.slice(0, 99)];
+    expect(slid).toHaveLength(100);
+    const replay = replaySinceLast(slid);
+
+    const waiting = streamPanelTotals(slid, replay, 0, [live], true);
+    expect(waiting.total).toBe(99);
+    // The unplayed row must not pull the total down, and the evicted verdict stays until it plays.
+    expect(stablePanelTotals(full, waiting, slid.length)).toEqual(full);
+
+    const played = streamPanelTotals(slid, replay, 0, [], true);
+    expect(played.total).toBe(100);
+    expect(played.pass).toBe(full.pass + (live.isProof ? 1 : 0) - (oldest.isProof ? 1 : 0));
+    expect(played.vortex).toBe(full.vortex + (live.isVortex ? 1 : 0) - (oldest.isVortex ? 1 : 0));
+    expect(played.pass).not.toBe(full.pass);
+    expect(played.vortex).not.toBe(full.vortex);
+    expect(stablePanelTotals(full, played, slid.length)).toEqual(played);
+
+    const restarted = streamPanelTotals(slid, replay, 1, [], false);
+    expect(restarted.total).toBe(91);
+    expect(stablePanelTotals(played, restarted, slid.length)).toEqual(played);
+    expect(panelReadout(stablePanelTotals(played, restarted, slid.length))).toMatchObject({
+      proofs: played.pass,
+      vortexes: played.vortex,
+      evaluated: 100,
+    });
   });
 
   it("follows bucket counts as a 100-entry window slides old proofs out", () => {
@@ -559,29 +595,19 @@ describe("rapid live polls", () => {
         return row(minute, minute <= 60 ? "PASS" : "REJECT");
       });
 
-    const opened = windowAt(100);
-    expect(summarize(opened)).toMatchObject({ total: 100, pass: 60, reject: 40 });
+    const opened = summarize(windowAt(100));
+    expect(opened).toMatchObject({ total: 100, pass: 60, reject: 40 });
+    const afterThree = summarize(windowAt(103));
+    expect(afterThree).toMatchObject({ total: 100, pass: 57, reject: 43 });
+    const afterSlide = summarize(windowAt(133));
+    expect(afterSlide).toMatchObject({ total: 100, pass: 27, reject: 73, vortex: 0 });
 
-    // Three REJECT pulses push out three PASS rows. The old floor stuck here at 57.
-    const afterThree = windowAt(103);
-    expect(summarize(afterThree)).toMatchObject({ total: 100, pass: 57, reject: 43 });
-    const prefixAt57 = streamPanelTotals(afterThree, replaySinceLast(afterThree), 1, [], false);
-    expect(prefixAt57.total).toBe(91);
-    expect(stablePanelTotals(summarize(afterThree), prefixAt57).pass).toBe(57);
-
-    // Thirty more REJECT pulses leave 27 PASS in the same 100 slots.
-    const afterSlide = windowAt(133);
-    const loaded = summarize(afterSlide);
-    expect(loaded).toMatchObject({ total: 100, pass: 27, reject: 73, vortex: 0 });
-    const restarted = streamPanelTotals(afterSlide, replaySinceLast(afterSlide), 1, [], false);
-    expect(restarted.total).toBe(91);
-    const shown = stablePanelTotals(loaded, restarted);
-    expect(shown.pass).toBe(27);
-    expect(shown.reject).toBe(73);
-    expect(shown.total).toBe(100);
-    expect(panelReadout(shown)).toMatchObject({ proofs: 27, evaluated: 100 });
-    // A remembered 57 must not win over the rows still loaded.
-    expect(stablePanelTotals(loaded, { ...loaded, pass: 57, reject: 43 }).pass).toBe(27);
+    // Total holds at 100, so the lower proof count replaces the floor. A replay prefix does not.
+    expect(stablePanelTotals(afterThree, afterSlide, 100)).toEqual(afterSlide);
+    const prefix = streamPanelTotals(windowAt(133), replaySinceLast(windowAt(133)), 1, [], false);
+    expect(prefix.total).toBe(91);
+    expect(stablePanelTotals(afterSlide, prefix, 100).pass).toBe(27);
+    expect(panelReadout(stablePanelTotals(afterSlide, prefix, 100)).proofs).toBe(27);
   });
 });
 
