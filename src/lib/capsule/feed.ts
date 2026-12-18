@@ -181,6 +181,78 @@ export function takeNew(evals: readonly Evaluation[], seen: Set<string>): Evalua
   return fresh.sort((a, b) => a.time - b.time);
 }
 
+/**
+ * Append arrivals to pulses still waiting to play.
+ * A later poll must not replace that queue: unplayed rows stay, in the order they were queued.
+ */
+export function mergeLiveQueue(
+  queued: readonly Evaluation[],
+  fresh: readonly Evaluation[],
+): Evaluation[] {
+  const seen = new Set(queued.map((e) => e.key));
+  const out = [...queued];
+  for (const e of fresh) {
+    if (seen.has(e.key)) continue;
+    seen.add(e.key);
+    out.push(e);
+  }
+  return out;
+}
+
+/**
+ * Keep the live card up while pulses are still arriving or still waiting to play.
+ * An empty poll releases the hold only after the queue has drained, so a refetch
+ * cannot drop the player back into the last-ten replay between batches.
+ */
+export function liveHoldAfterPoll(freshCount: number, queuedCount: number): boolean {
+  return freshCount > 0 || queuedCount > 0;
+}
+
+export interface PlaybackStep {
+  queue: readonly Evaluation[];
+  /** When true, an empty queue waits instead of starting the last-ten replay. */
+  holdLive: boolean;
+  replay: readonly Evaluation[];
+  /** Next replay offset, oldest first. */
+  index: number;
+}
+
+export type PlaybackCue =
+  | { kind: "live"; evaluation: Evaluation; queue: Evaluation[]; index: number }
+  | { kind: "hold"; queue: Evaluation[]; index: number }
+  | { kind: "idle"; queue: Evaluation[]; index: number }
+  | {
+      kind: "replay";
+      evaluation: Evaluation;
+      queue: Evaluation[];
+      index: number;
+      position: number;
+      total: number;
+    };
+
+/**
+ * One beat of the player. Live pulses go first and do not move the replay offset.
+ * Holding leaves the offset and the queue alone. Replay advances one step.
+ */
+export function playbackTick(step: PlaybackStep): PlaybackCue {
+  const queue = [...step.queue];
+  const next = queue.shift();
+  if (next) return { kind: "live", evaluation: next, queue, index: step.index };
+  if (step.holdLive) return { kind: "hold", queue, index: step.index };
+  if (!step.replay.length) return { kind: "idle", queue, index: step.index };
+  const offset = step.index % step.replay.length;
+  const evaluation = step.replay[offset];
+  if (!evaluation) return { kind: "idle", queue, index: step.index };
+  return {
+    kind: "replay",
+    evaluation,
+    queue,
+    index: offset + 1,
+    position: offset + 1,
+    total: step.replay.length,
+  };
+}
+
 export interface Summary {
   total: number;
   pass: number;
@@ -289,6 +361,29 @@ export function streamPanelTotals(
     prefix.push(e);
   }
   return summarize([...prior, ...prefix]);
+}
+
+/**
+ * Totals already on screen. A replay restart or a poll must not pull them down
+ * while those rows are still loaded. A feed that actually dropped rows follows `next`.
+ */
+export function stablePanelTotals(
+  previous: Summary | null,
+  next: Summary,
+  loaded: number,
+): Summary {
+  if (!previous) return next;
+  if (loaded < previous.total) return next;
+  if (
+    next.total >= previous.total &&
+    next.pass >= previous.pass &&
+    next.revise >= previous.revise &&
+    next.reject >= previous.reject &&
+    next.vortex >= previous.vortex
+  ) {
+    return next;
+  }
+  return previous;
 }
 
 export interface LiveSolar {

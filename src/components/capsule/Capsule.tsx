@@ -22,11 +22,15 @@ import {
   streamStatus,
   flareClass,
   formatDuration,
+  liveHoldAfterPoll,
+  mergeLiveQueue,
   panelReadout,
+  playbackTick,
   replayPlayed,
   replaySinceLast,
   seriesMark,
   solarOnStream,
+  stablePanelTotals,
   streamPanelTotals,
   summarize,
   takeNew,
@@ -34,6 +38,7 @@ import {
   utcStamp,
   utcTime,
   type Evaluation,
+  type Summary,
   type Verdict,
 } from "@/lib/capsule/feed";
 import { cn } from "@/lib/utils";
@@ -122,21 +127,51 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const [streamed, setStreamed] = useState(0);
   const [showingLive, setShowingLive] = useState(false);
   const [pendingLive, setPendingLive] = useState<Evaluation[]>([]);
+  const seen = useRef(new Set<string>());
+  const liveQueue = useRef<Evaluation[]>([]);
+  const holdLive = useRef(false);
+  const nudge = useRef<(() => void) | null>(null);
+  const replayIndex = useRef(0);
+  const liveSession = useRef(false);
+  const heldTotals = useRef<Summary | null>(null);
+  const emittedTotals = useRef<Summary | null>(null);
 
   const evaluations = useMemo(
     () => (demo ? demoEvals : (history.data ?? [])),
     [demo, demoEvals, history.data],
   );
   const replayRun = useMemo(() => replaySinceLast(evaluations), [evaluations]);
-  const replayId = replayRun.map((e) => e.key).join("\n");
+  const replayReady = replayRun.length > 0;
   const demoSummary = useMemo(() => summarize(demoEvals), [demoEvals]);
-  const summary = useMemo(
+  const rawSummary = useMemo(
     () =>
       demo
         ? demoSummary
         : streamPanelTotals(evaluations, replayRun, streamed, pendingLive, showingLive),
     [demo, demoSummary, evaluations, replayRun, streamed, pendingLive, showingLive],
   );
+  const loadedCount = useMemo(() => {
+    const keys = new Set<string>();
+    let count = 0;
+    for (const evaluation of evaluations) {
+      if (evaluation.simulated || keys.has(evaluation.key)) continue;
+      keys.add(evaluation.key);
+      count += 1;
+    }
+    return count;
+  }, [evaluations]);
+  // A live pulse arms the floor. Later polls and the return to replay cannot pull it down.
+  if (!demo && (showingLive || pendingLive.length > 0)) liveSession.current = true;
+  let summary = rawSummary;
+  if (!demo && liveSession.current) {
+    summary = stablePanelTotals(
+      heldTotals.current ?? emittedTotals.current,
+      rawSummary,
+      loadedCount,
+    );
+    heldTotals.current = summary;
+  }
+  emittedTotals.current = summary;
   const displayedTotals = useCountUpTotals(summary, paused);
   const readout = panelReadout(displayedTotals);
   const latest = evaluations[0];
@@ -271,24 +306,22 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
     setActive({ key: e.key, mode, index, total });
   }, []);
 
-  const seen = useRef(new Set<string>());
-  const liveQueue = useRef<Evaluation[]>([]);
-  const liveShown = useRef<Evaluation[]>([]);
   useEffect(() => {
     const data = history.data;
     if (!data) return;
-    let fresh: Evaluation[] = [];
     if (seen.current.size === 0) {
       for (const e of data) seen.current.add(e.key);
-    } else {
-      fresh = takeNew(data, seen.current);
+      return;
     }
-    if (!fresh.length) return;
-    liveQueue.current = fresh;
-    liveShown.current = [];
-    setPendingLive(fresh);
-    // Hold the total of rows already played until each new one appears on the stream.
-    setShowingLive(true);
+    const fresh = takeNew(data, seen.current);
+    if (fresh.length) {
+      liveQueue.current = mergeLiveQueue(liveQueue.current, fresh);
+      setPendingLive([...liveQueue.current]);
+      // Hold the total of rows already played until each new one appears on the stream.
+      setShowingLive(true);
+    }
+    holdLive.current = liveHoldAfterPoll(fresh.length, liveQueue.current.length);
+    if (fresh.length) nudge.current?.();
   }, [history.data]);
 
   const demoCount = useRef(0);
@@ -312,49 +345,52 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const replayRef = useRef(replayRun);
   replayRef.current = replayRun;
 
-  // Replay the evaluations since the latest one until a newer row arrives.
-  // Fresh data interrupts the loop with one live burst at a time.
+  // Replay the latest stretch until a newer row arrives.
+  // Fresh rows interrupt one at a time without restarting the pass: a poll that
+  // changes the latest ten must not clear the card or the queue.
   // Pausing leaves `streamed` where the pass stopped. A chosen burst does not move it.
-  // The timer stays up while a refetch returns the same ten.
   useEffect(() => {
     if (demo || paused) return;
-    setStreamed(0);
-    setActive(null);
-    if (!liveQueue.current.length) setShowingLive(false);
-    const run = replayRef.current;
-    if (!run.length) return;
-    let index = 0;
+    if (!replayRef.current.length && !liveQueue.current.length) return;
+    let timer = 0;
     const step = () => {
       if (document.hidden) return;
-      const fresh = liveQueue.current.shift();
-      if (fresh) {
-        liveShown.current.push(fresh);
-        setPendingLive([...liveQueue.current]);
+      const cue = playbackTick({
+        queue: liveQueue.current,
+        holdLive: holdLive.current,
+        replay: replayRef.current,
+        index: replayIndex.current,
+      });
+      liveQueue.current = cue.queue;
+      replayIndex.current = cue.index;
+      if (cue.kind === "live") {
+        setPendingLive([...cue.queue]);
         setShowingLive(true);
-        setStreamed(0);
         setSessionNew((n) => n + 1);
-        fire(fresh, "live");
+        fire(cue.evaluation, "live");
         return;
       }
-      liveShown.current = [];
-      const current = replayRef.current;
-      if (!current.length) return;
-      const i = index % current.length;
-      index = i + 1;
-      const e = current[i];
-      if (e) {
-        setShowingLive(false);
-        setStreamed(i + 1);
-        fire(e, "replay", i + 1, current.length);
-      }
+      if (cue.kind !== "replay") return;
+      setPendingLive([]);
+      setShowingLive(false);
+      setStreamed(cue.position);
+      fire(cue.evaluation, "replay", cue.position, cue.total);
     };
-    const first = window.setTimeout(step, liveQueue.current.length ? 100 : 1500);
-    const id = window.setInterval(step, 3000);
+    const arm = (delay: number) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        step();
+        arm(3000);
+      }, delay);
+    };
+    // A poll pulls the next live pulse forward without tearing down the pass.
+    nudge.current = () => arm(100);
+    arm(liveQueue.current.length ? 100 : 1500);
     return () => {
-      window.clearTimeout(first);
-      window.clearInterval(id);
+      nudge.current = null;
+      window.clearTimeout(timer);
     };
-  }, [paused, demo, replayId, fire]);
+  }, [paused, demo, fire, replayReady]);
 
   // Pass label for the status line: the prefix of this replay pass, oldest first.
   const replayTally = useMemo(

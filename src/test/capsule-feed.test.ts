@@ -15,10 +15,14 @@ import {
   normalizeEntry,
   mostRecentRun,
   panelReadout,
+  liveHoldAfterPoll,
+  mergeLiveQueue,
+  playbackTick,
   replayPlayed,
   replaySinceLast,
   seriesMark,
   solarOnStream,
+  stablePanelTotals,
   streamPanelTotals,
   summarize,
   RUN_GAP_MS,
@@ -452,6 +456,128 @@ describe("stream panels", () => {
     expect(seriesMark(series, 3_000)).toBe(3_000);
     expect(seriesMark(series, 500)).toBeNull();
     expect(seriesMark(series, null)).toBeNull();
+  });
+});
+
+describe("rapid live polls", () => {
+  const row = (minutes: number, verdict = "PASS", alignment = 0.2) =>
+    normalizeEntry(
+      entry(
+        {
+          evaluatedAtMs: Date.UTC(2026, 11, 15, 12, minutes),
+          fullBox7DVerdict: verdict,
+          vortexAlignment: alignment,
+        },
+        `proposal-${minutes}`,
+      ),
+    );
+
+  const historyOf = (count: number) =>
+    Array.from({ length: count }, (_, i) => {
+      const minute = count - i;
+      const verdict = minute % 5 === 0 ? "REJECT" : minute % 2 === 0 ? "NEEDS_REVISION" : "PASS";
+      return row(minute, verdict, minute % 3 === 0 ? 0.9 : 0.2);
+    });
+
+  it("appends a new poll behind pulses that have not played yet", () => {
+    const queued = [row(12), row(13), row(14)];
+    const fresh = [row(15), row(16)];
+    expect(mergeLiveQueue(queued, fresh).map((e) => e.proposal)).toEqual([
+      "proposal-12",
+      "proposal-13",
+      "proposal-14",
+      "proposal-15",
+      "proposal-16",
+    ]);
+    // A second copy of a queued pulse must not play twice or jump the queue.
+    expect(mergeLiveQueue(queued, [row(13), row(15)]).map((e) => e.proposal)).toEqual([
+      "proposal-12",
+      "proposal-13",
+      "proposal-14",
+      "proposal-15",
+    ]);
+    expect(liveHoldAfterPoll(fresh.length, queued.length)).toBe(true);
+    expect(liveHoldAfterPoll(0, queued.length)).toBe(true);
+    expect(liveHoldAfterPoll(0, 0)).toBe(false);
+  });
+
+  it("plays every queued pulse before replaying, and a poll does not reset that queue", () => {
+    const replay = [row(2), row(3), row(4)];
+    let queue = [row(12), row(13), row(14)];
+    let index = 4;
+    const played: string[] = [];
+
+    const beat = (holdLive: boolean) => {
+      const cue = playbackTick({ queue, holdLive, replay, index });
+      queue = cue.queue;
+      index = cue.index;
+      if (cue.kind === "live" || cue.kind === "replay") played.push(cue.evaluation.proposal);
+      return cue.kind;
+    };
+
+    expect(beat(true)).toBe("live");
+    // The next poll lands before proposal-13 and proposal-14 have played.
+    queue = mergeLiveQueue(queue, [row(15), row(16)]);
+    expect(beat(true)).toBe("live");
+    expect(beat(true)).toBe("live");
+    expect(beat(true)).toBe("live");
+    expect(beat(true)).toBe("live");
+    // The batch is finished, but the stream is still live: do not jump into the last ten.
+    expect(beat(true)).toBe("hold");
+    expect(index).toBe(4);
+    const resumed = beat(false);
+    expect(resumed).toBe("replay");
+    // Index 4 kept its place in the three-capsule stretch (4 % 3 = 1), so this is
+    // proposal-3. A restarted pass would have jumped back to proposal-2.
+    expect(played).toEqual([
+      "proposal-12",
+      "proposal-13",
+      "proposal-14",
+      "proposal-15",
+      "proposal-16",
+      "proposal-3",
+    ]);
+  });
+
+  it("does not rewind proofs, vortexes, or evaluated totals across a poll and a replay restart", () => {
+    const history = historyOf(100);
+    const replay = replaySinceLast(history);
+    expect(replay).toHaveLength(10);
+    const full = streamPanelTotals(history, replay, replay.length, [], false);
+    expect(full.total).toBe(100);
+    // Restarting the pass at the first replayed capsule is the 100 → 91 drop.
+    const restarted = streamPanelTotals(history, replay, 1, [], false);
+    expect(restarted.total).toBe(91);
+    expect(restarted.pass).toBeLessThan(full.pass);
+    expect(restarted.vortex).toBeLessThan(full.vortex);
+    expect(stablePanelTotals(full, restarted, history.length)).toEqual(full);
+
+    const live = row(101, "PASS", 0.95);
+    const next = [live, ...history];
+    const waiting = streamPanelTotals(next, replaySinceLast(next), 0, [live], true);
+    const played = streamPanelTotals(next, replaySinceLast(next), 0, [], true);
+    expect(played.total).toBe(101);
+    expect(played.pass).toBe(full.pass + 1);
+    // The new row stays out of the total until it plays, and that wait does not dip the floor.
+    const heldWhileWaiting = stablePanelTotals(full, waiting, next.length);
+    expect(heldWhileWaiting.total).toBe(full.total);
+    expect(heldWhileWaiting.pass).toBe(full.pass);
+    expect(heldWhileWaiting.vortex).toBe(full.vortex);
+    const revealed = stablePanelTotals(heldWhileWaiting, played, next.length);
+    expect(revealed).toEqual(played);
+
+    const backToReplay = streamPanelTotals(next, replaySinceLast(next), 1, [], false);
+    expect(backToReplay.total).toBeLessThan(revealed.total);
+    const held = stablePanelTotals(revealed, backToReplay, next.length);
+    expect(held).toEqual(revealed);
+    expect(panelReadout(held).proofs).toBe(revealed.pass);
+    expect(panelReadout(held).vortexes).toBe(revealed.vortex);
+    expect(panelReadout(held).evaluated).toBe(revealed.total);
+
+    // A feed that actually drops rows still follows the smaller window.
+    const shrunk = history.slice(0, 40);
+    const afterDrop = streamPanelTotals(shrunk, replaySinceLast(shrunk), 1, [], false);
+    expect(stablePanelTotals(full, afterDrop, shrunk.length)).toEqual(afterDrop);
   });
 });
 
