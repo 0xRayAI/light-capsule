@@ -276,6 +276,8 @@
 /* Radix overlays retain focus management but never animate the viewport. */
 [data-state="open"], [data-state="closed"] { animation: none !important; transition: none !important; }
 .calm-note { position: absolute; left: 300px; right: 350px; bottom: 190px; text-align: center; font: 11px var(--font-mono); color: var(--muted-foreground); }
+/* Proof badges and links sit under the observatory intro, clear of the Sun and the side panels. */
+.proof-badges { top: 250px; left: 300px; right: 350px; justify-content: center; }
 @media (min-width: 1100px) {
   .solar-panel { display: block; }
   .evaluation-panel, .signal-timeline { display: flex; }
@@ -286,6 +288,8 @@
   .observatory-intro h2 { font-size: 40px; }
   .orbital-guide { left: 50%; width: min(65vw, 45vh); }
   .calm-note { left: 20px; right: 20px; bottom: 220px; }
+  /* Side panels are hidden below 1100px; match the intro so the badges stay centred in the 1024-1099px band. */
+  .proof-badges { left: 24px; right: 24px; }
 }
 @media (max-width: 639px) {
   .observatory-header { height: 84px; padding-inline: 16px; }
@@ -303,8 +307,6 @@
   .observatory-intro h2 { font-size: 24px; }
   .calm-note { display: none; }
 }
-/* Proof badges and links sit under the observatory intro, clear of the Sun and the side panels. */
-.proof-badges { top: 250px; left: 300px; right: 350px; justify-content: center; }
 @media (max-height: 700px) {
   .proof-badges { top: 200px; }
 }
