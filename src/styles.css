@@ -236,8 +236,9 @@
 .brand-title { font-size: 25px; font-weight: 500; letter-spacing: -1.1px; line-height: 1; }
 .observatory-header button { border-radius: 4px; min-height: 44px; min-width: 44px; font-size: 12px; box-shadow: none; }
 .observatory-grid { position: absolute; inset: 90px 0 0; pointer-events: none; opacity: .22; background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px); background-size: 80px 80px; mask-image: radial-gradient(ellipse at center, transparent 15%, var(--foreground) 95%); }
-.observatory-intro { top: 130px; left: 300px; right: 350px; text-align: center; text-shadow: 0 0 18px oklch(0 0 0 / 90%), 0 0 4px oklch(0 0 0 / 90%); }
-.observatory-intro h2 { margin-top: 14px; font-size: clamp(26px, 3vw, 44px); line-height: 1.12; font-weight: 400; letter-spacing: -1.6px; }
+.observatory-intro { top: 98px; left: 300px; right: 350px; text-align: center; text-shadow: 0 0 18px oklch(0 0 0 / 90%), 0 0 4px oklch(0 0 0 / 90%); }
+.observatory-intro .eyebrow { line-height: 1.2; }
+.observatory-intro h2 { margin-top: 4px; font-size: clamp(18px, min(2.6vw, 3.2vh), 40px); line-height: 1.08; font-weight: 400; letter-spacing: -1.6px; }
 .observatory-intro h2 span { color: var(--muted-foreground); }
 .orbital-guide { position: absolute; pointer-events: none; left: 48%; top: 49%; width: min(34vw, 40vh); aspect-ratio: 1; transform: translate(-50%, -50%); color: var(--muted-foreground); }
 .orbit { position: absolute; border: 1px solid var(--border); border-radius: 50%; }
@@ -276,37 +277,35 @@
 /* Radix overlays retain focus management but never animate the viewport. */
 [data-state="open"], [data-state="closed"] { animation: none !important; transition: none !important; }
 .calm-note { position: absolute; left: 300px; right: 350px; bottom: 190px; text-align: center; font: 11px var(--font-mono); color: var(--muted-foreground); }
-/* Proof badges and links sit under the observatory intro, clear of the Sun and the side panels. */
-.proof-badges { top: 250px; left: 300px; right: 350px; justify-content: center; }
+/* Proof badges and links sit in normal flow under the intro heading, clear of the Sun, SOL / 01, and the side panels. */
+.proof-badges { margin-top: clamp(3px, 0.6vh, 8px); justify-content: center; }
 @media (min-width: 1100px) {
   .solar-panel { display: block; }
   .evaluation-panel, .signal-timeline { display: flex; }
   .mobile-dock { display: none; }
 }
 @media (max-width: 1099px) {
-  .observatory-intro { left: 24px; right: 24px; top: 125px; }
-  .observatory-intro h2 { font-size: 40px; }
+  .observatory-intro { left: 24px; right: 24px; top: 96px; }
+  .observatory-intro h2 { font-size: clamp(16px, 2.6vh, 34px); }
   .orbital-guide { left: 50%; width: min(65vw, 45vh); }
   .calm-note { left: 20px; right: 20px; bottom: 220px; }
   /* Side panels are hidden below 1100px; match the intro so the badges stay centred in the 1024-1099px band. */
-  .proof-badges { left: 24px; right: 24px; }
 }
 @media (max-width: 639px) {
   .observatory-header { height: 84px; padding-inline: 16px; }
   .brand-title { font-size: 22px; }
   .observatory-header .eyebrow { font-size: 9px; letter-spacing: .09em; }
-  .observatory-intro { top: 112px; }
+  .observatory-intro { top: 88px; }
   .observatory-intro .eyebrow { font-size: 9px; }
-  .observatory-intro h2 { font-size: 29px; letter-spacing: -1px; }
+  .observatory-intro h2 { font-size: clamp(15px, 2.2vh, 22px); letter-spacing: -1px; }
+  .proof-badges { gap: 4px; }
+  .proof-badges > a { padding: 2px 6px; font-size: 9px; gap: 3px; }
   .orbital-guide { top: 46%; width: min(75vw, 35vh); }
   .calm-note { bottom: 207px; font-size: 10px; }
   .mobile-dock { background: var(--card); }
 }
 @media (max-height: 700px) {
-  .observatory-intro { top: 105px; }
-  .observatory-intro h2 { font-size: 24px; }
+  .observatory-intro { top: 94px; }
+  .observatory-intro h2 { font-size: 17px; }
   .calm-note { display: none; }
-}
-@media (max-height: 700px) {
-  .proof-badges { top: 200px; }
 }

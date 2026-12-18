@@ -475,8 +475,9 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
           <br />
           <span>150 million km away.</span>
         </h2>
+        {/* Proof badges live inside the intro so they sit under the heading at every viewport. */}
+        <ProofBadges className="proof-badges mt-3 justify-center" />
       </div>
-      <ProofBadges className="proof-badges absolute z-10 hidden lg:flex" />
 
       <p className="calm-note pointer-events-none z-10">
         {paused
