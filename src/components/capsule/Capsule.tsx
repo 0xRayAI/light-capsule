@@ -38,7 +38,6 @@ import {
   utcStamp,
   utcTime,
   type Evaluation,
-  type Summary,
   type Verdict,
 } from "@/lib/capsule/feed";
 import { cn } from "@/lib/utils";
@@ -133,8 +132,9 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const nudge = useRef<(() => void) | null>(null);
   const replayIndex = useRef(0);
   const liveSession = useRef(false);
-  const heldTotals = useRef<Summary | null>(null);
-  const emittedTotals = useRef<Summary | null>(null);
+  // Structural sharing keeps `data` stable when a refetch changes nothing. Reading
+  // `dataUpdatedAt` subscribes this render to that completed fetch.
+  const historyUpdatedAt = history.dataUpdatedAt;
 
   const evaluations = useMemo(
     () => (demo ? demoEvals : (history.data ?? [])),
@@ -143,35 +143,29 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const replayRun = useMemo(() => replaySinceLast(evaluations), [evaluations]);
   const replayReady = replayRun.length > 0;
   const demoSummary = useMemo(() => summarize(demoEvals), [demoEvals]);
-  const rawSummary = useMemo(
-    () =>
-      demo
-        ? demoSummary
-        : streamPanelTotals(evaluations, replayRun, streamed, pendingLive, showingLive),
-    [demo, demoSummary, evaluations, replayRun, streamed, pendingLive, showingLive],
-  );
-  const loadedCount = useMemo(() => {
-    const keys = new Set<string>();
-    let count = 0;
-    for (const evaluation of evaluations) {
-      if (evaluation.simulated || keys.has(evaluation.key)) continue;
-      keys.add(evaluation.key);
-      count += 1;
+  const summary = useMemo(() => {
+    if (demo) return demoSummary;
+    // The first payload is the baseline. Rows that arrive later stay out until they play.
+    const unseen: Evaluation[] = [];
+    if (seen.current.size > 0) {
+      for (const evaluation of evaluations) {
+        if (!evaluation.simulated && !seen.current.has(evaluation.key)) unseen.push(evaluation);
+      }
     }
-    return count;
-  }, [evaluations]);
-  // A live pulse arms the floor. Later polls and the return to replay cannot pull it down.
-  if (!demo && (showingLive || pendingLive.length > 0)) liveSession.current = true;
-  let summary = rawSummary;
-  if (!demo && liveSession.current) {
-    summary = stablePanelTotals(
-      heldTotals.current ?? emittedTotals.current,
-      rawSummary,
-      loadedCount,
+    const pendingIds = new Set(pendingLive.map((evaluation) => evaluation.key));
+    const waiting = [
+      ...pendingLive,
+      ...unseen.filter((evaluation) => !pendingIds.has(evaluation.key)),
+    ];
+    // Arm on this render, including the one where the new rows are first in `evaluations`.
+    if (waiting.length > 0 || showingLive || holdLive.current) liveSession.current = true;
+    const replayTotals = streamPanelTotals(evaluations, replayRun, streamed, waiting, false);
+    if (!liveSession.current) return replayTotals;
+    return stablePanelTotals(
+      streamPanelTotals(evaluations, replayRun, streamed, waiting, true),
+      replayTotals,
     );
-    heldTotals.current = summary;
-  }
-  emittedTotals.current = summary;
+  }, [demo, demoSummary, evaluations, pendingLive, replayRun, showingLive, streamed]);
   const displayedTotals = useCountUpTotals(summary, paused);
   const readout = panelReadout(displayedTotals);
   const latest = evaluations[0];
@@ -322,7 +316,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
     }
     holdLive.current = liveHoldAfterPoll(fresh.length, liveQueue.current.length);
     if (fresh.length) nudge.current?.();
-  }, [history.data]);
+  }, [history.data, historyUpdatedAt]);
 
   const demoCount = useRef(0);
   useEffect(() => {

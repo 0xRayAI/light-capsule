@@ -539,45 +539,49 @@ describe("rapid live polls", () => {
     ]);
   });
 
-  it("does not rewind proofs, vortexes, or evaluated totals across a poll and a replay restart", () => {
+  it("keeps the loaded window when a replay pass restarts", () => {
     const history = historyOf(100);
     const replay = replaySinceLast(history);
-    expect(replay).toHaveLength(10);
-    const full = streamPanelTotals(history, replay, replay.length, [], false);
-    expect(full.total).toBe(100);
-    // Restarting the pass at the first replayed capsule is the 100 → 91 drop.
+    const loaded = streamPanelTotals(history, replay, replay.length, [], true);
+    expect(loaded.total).toBe(100);
     const restarted = streamPanelTotals(history, replay, 1, [], false);
     expect(restarted.total).toBe(91);
-    expect(restarted.pass).toBeLessThan(full.pass);
-    expect(restarted.vortex).toBeLessThan(full.vortex);
-    expect(stablePanelTotals(full, restarted, history.length)).toEqual(full);
+    expect(restarted.pass).toBeLessThan(loaded.pass);
+    expect(stablePanelTotals(loaded, restarted)).toEqual(loaded);
+    expect(panelReadout(stablePanelTotals(loaded, restarted)).evaluated).toBe(100);
+  });
 
-    const live = row(101, "PASS", 0.95);
-    const next = [live, ...history];
-    const waiting = streamPanelTotals(next, replaySinceLast(next), 0, [live], true);
-    const played = streamPanelTotals(next, replaySinceLast(next), 0, [], true);
-    expect(played.total).toBe(101);
-    expect(played.pass).toBe(full.pass + 1);
-    // The new row stays out of the total until it plays, and that wait does not dip the floor.
-    const heldWhileWaiting = stablePanelTotals(full, waiting, next.length);
-    expect(heldWhileWaiting.total).toBe(full.total);
-    expect(heldWhileWaiting.pass).toBe(full.pass);
-    expect(heldWhileWaiting.vortex).toBe(full.vortex);
-    const revealed = stablePanelTotals(heldWhileWaiting, played, next.length);
-    expect(revealed).toEqual(played);
+  it("follows bucket counts as a 100-entry window slides old proofs out", () => {
+    // Newest first. Minutes 1–60 are PASS and 61–100 are REJECT.
+    const windowAt = (newest: number) =>
+      Array.from({ length: 100 }, (_, index) => {
+        const minute = newest - index;
+        return row(minute, minute <= 60 ? "PASS" : "REJECT");
+      });
 
-    const backToReplay = streamPanelTotals(next, replaySinceLast(next), 1, [], false);
-    expect(backToReplay.total).toBeLessThan(revealed.total);
-    const held = stablePanelTotals(revealed, backToReplay, next.length);
-    expect(held).toEqual(revealed);
-    expect(panelReadout(held).proofs).toBe(revealed.pass);
-    expect(panelReadout(held).vortexes).toBe(revealed.vortex);
-    expect(panelReadout(held).evaluated).toBe(revealed.total);
+    const opened = windowAt(100);
+    expect(summarize(opened)).toMatchObject({ total: 100, pass: 60, reject: 40 });
 
-    // A feed that actually drops rows still follows the smaller window.
-    const shrunk = history.slice(0, 40);
-    const afterDrop = streamPanelTotals(shrunk, replaySinceLast(shrunk), 1, [], false);
-    expect(stablePanelTotals(full, afterDrop, shrunk.length)).toEqual(afterDrop);
+    // Three REJECT pulses push out three PASS rows. The old floor stuck here at 57.
+    const afterThree = windowAt(103);
+    expect(summarize(afterThree)).toMatchObject({ total: 100, pass: 57, reject: 43 });
+    const prefixAt57 = streamPanelTotals(afterThree, replaySinceLast(afterThree), 1, [], false);
+    expect(prefixAt57.total).toBe(91);
+    expect(stablePanelTotals(summarize(afterThree), prefixAt57).pass).toBe(57);
+
+    // Thirty more REJECT pulses leave 27 PASS in the same 100 slots.
+    const afterSlide = windowAt(133);
+    const loaded = summarize(afterSlide);
+    expect(loaded).toMatchObject({ total: 100, pass: 27, reject: 73, vortex: 0 });
+    const restarted = streamPanelTotals(afterSlide, replaySinceLast(afterSlide), 1, [], false);
+    expect(restarted.total).toBe(91);
+    const shown = stablePanelTotals(loaded, restarted);
+    expect(shown.pass).toBe(27);
+    expect(shown.reject).toBe(73);
+    expect(shown.total).toBe(100);
+    expect(panelReadout(shown)).toMatchObject({ proofs: 27, evaluated: 100 });
+    // A remembered 57 must not win over the rows still loaded.
+    expect(stablePanelTotals(loaded, { ...loaded, pass: 57, reject: 43 }).pass).toBe(27);
   });
 });
 

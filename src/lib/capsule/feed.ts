@@ -364,26 +364,15 @@ export function streamPanelTotals(
 }
 
 /**
- * Totals already on screen. A replay restart or a poll must not pull them down
- * while those rows are still loaded. A feed that actually dropped rows follows `next`.
+ * Panel totals once live rows are in play.
+ *
+ * `loaded` is the feed window with unplayed pulses removed. `replay` is the
+ * prefix a restarted pass would show. That prefix must not replace the window.
+ * A fixed-size feed slides old rows out, and `loaded` already has the buckets
+ * of the rows that remain, so a lower proof count is the one to show.
  */
-export function stablePanelTotals(
-  previous: Summary | null,
-  next: Summary,
-  loaded: number,
-): Summary {
-  if (!previous) return next;
-  if (loaded < previous.total) return next;
-  if (
-    next.total >= previous.total &&
-    next.pass >= previous.pass &&
-    next.revise >= previous.revise &&
-    next.reject >= previous.reject &&
-    next.vortex >= previous.vortex
-  ) {
-    return next;
-  }
-  return previous;
+export function stablePanelTotals(loaded: Summary, _replay: Summary): Summary {
+  return loaded;
 }
 
 export interface LiveSolar {

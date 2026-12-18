@@ -6,11 +6,13 @@ import { normalizeEntry, summarize, type Evaluation } from "@/lib/capsule/feed";
 
 const feeds = vi.hoisted(() => ({
   history: undefined as unknown[] | undefined,
+  dataUpdatedAt: 0,
 }));
 
 vi.mock("@/hooks/use-capsule-feeds", () => ({
   useDynamoHistory: () => ({
     data: feeds.history,
+    dataUpdatedAt: feeds.dataUpdatedAt,
     isError: false,
     isLoading: !feeds.history,
   }),
@@ -41,6 +43,12 @@ const row = (minutes: number, verdict = "PASS", alignment = 0.2): Evaluation =>
 
 const publish = (rows: Evaluation[]) => {
   feeds.history = [...rows].sort((a, b) => b.time - a.time);
+  feeds.dataUpdatedAt += 1;
+};
+
+/** A completed poll whose structurally shared payload is the same array. */
+const refetchSame = () => {
+  feeds.dataUpdatedAt += 1;
 };
 
 describe("live pulse stream", () => {
@@ -52,6 +60,7 @@ describe("live pulse stream", () => {
 
   beforeEach(() => {
     feeds.history = undefined;
+    feeds.dataUpdatedAt = 0;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
       cb(performance.now() + 5000);
@@ -193,6 +202,101 @@ describe("live pulse stream", () => {
       screen
         .getAllByTestId("stat-vortexes")
         .every((node) => node.textContent === String(full.vortex)),
+    ).toBe(true);
+  });
+
+  it("returns to replay when a quiet refetch keeps the same history array", () => {
+    const base = Array.from({ length: 11 }, (_, i) => row(i + 1, "PASS"));
+    publish(base);
+    const view = render(
+      <Capsule demo={false} filter="all" onFilter={() => {}} onExitDemo={() => {}} />,
+    );
+    const status = () =>
+      screen.getAllByTestId("capsule-status").map((node) => node.textContent ?? "");
+
+    advance(1500);
+    expect(status()[0]).toMatch(/^Last capsule 1\/10/);
+
+    publish([...base, row(12, "REJECT")]);
+    view.rerender(<Capsule demo={false} filter="all" onFilter={() => {}} onExitDemo={() => {}} />);
+    advance(100);
+    expect(status().every((line) => line.startsWith("Live capsule"))).toBe(true);
+
+    const same = feeds.history;
+    refetchSame();
+    expect(feeds.history).toBe(same);
+    view.rerender(<Capsule demo={false} filter="all" onFilter={() => {}} onExitDemo={() => {}} />);
+    expect(feeds.history).toBe(same);
+    expect(status().every((line) => line.startsWith("Live capsule"))).toBe(true);
+
+    advance(3000);
+    expect(status().every((line) => line.startsWith("Last capsule"))).toBe(true);
+  });
+
+  it("follows proofs as a 100-entry window slides and does not rewind them on replay", () => {
+    const windowAt = (newest: number) =>
+      Array.from({ length: 100 }, (_, index) => {
+        const minute = newest - index;
+        return row(minute, minute <= 60 ? "PASS" : "REJECT");
+      });
+    const proofs = () =>
+      screen.getAllByTestId("stat-proofs").map((node) => Number(node.textContent));
+    const evaluated = () =>
+      screen.getAllByTestId("stat-evaluated").map((node) => Number(node.textContent));
+    const play = (count: number) => {
+      advance(100);
+      for (let i = 1; i < count; i++) advance(3000);
+    };
+
+    publish(windowAt(100));
+    const view = render(
+      <Capsule demo={false} filter="all" onFilter={() => {}} onExitDemo={() => {}} />,
+    );
+    advance(1500);
+
+    // Three REJECT pulses push out three PASS rows: 60 → 57.
+    publish(windowAt(103));
+    view.rerender(<Capsule demo={false} filter="all" onFilter={() => {}} onExitDemo={() => {}} />);
+    expect(proofs()).toEqual([57]);
+    play(3);
+    expect(proofs()).toEqual([57]);
+    expect(evaluated()).toEqual([100]);
+
+    // Thirty more leave 27 PASS in the same 100 slots. A frozen floor would still read 57.
+    publish(windowAt(133));
+    view.rerender(<Capsule demo={false} filter="all" onFilter={() => {}} onExitDemo={() => {}} />);
+    expect(proofs()).toEqual([27]);
+    play(30);
+    expect(proofs()).toEqual([27]);
+    expect(evaluated()).toEqual([100]);
+    expect(
+      screen.getAllByTestId("filter-pass").every((node) => node.textContent?.includes("27")),
+    ).toBe(true);
+    expect(
+      screen.getAllByTestId("filter-reject").every((node) => node.textContent?.includes("73")),
+    ).toBe(true);
+    expect(document.querySelector(".mobile-dock")?.textContent).toContain("27 / 100");
+
+    const same = feeds.history;
+    refetchSame();
+    expect(feeds.history).toBe(same);
+    view.rerender(<Capsule demo={false} filter="all" onFilter={() => {}} onExitDemo={() => {}} />);
+    advance(3000);
+    expect(
+      screen
+        .getAllByTestId("capsule-status")
+        .every((node) => node.textContent?.startsWith("Last capsule")),
+    ).toBe(true);
+    expect(proofs()).toEqual([27]);
+    expect(evaluated()).toEqual([100]);
+    expect(document.querySelector(".mobile-dock")?.textContent).toContain("27 / 100");
+
+    fireEvent.click(screen.getByRole("button", { name: /Proofs · evaluations/ }));
+    expect(screen.getAllByTestId("stat-proofs").every((node) => node.textContent === "27")).toBe(
+      true,
+    );
+    expect(
+      screen.getAllByTestId("stat-evaluated").every((node) => node.textContent === "100"),
     ).toBe(true);
   });
 });
