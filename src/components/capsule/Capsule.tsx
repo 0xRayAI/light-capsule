@@ -40,6 +40,7 @@ import { cn } from "@/lib/utils";
 
 import { AboutSheet } from "./AboutSheet";
 import { EvaluationDetail } from "./EvaluationDetail";
+import { ProofBadges } from "./ProofBadges";
 import { EvaluationsPanel, type Filter } from "./EvaluationsPanel";
 import { SunPanel, type SunReadings } from "./SunPanel";
 import { Timeline } from "./Timeline";
@@ -475,6 +476,8 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
           <span>150 million km away.</span>
         </h2>
       </div>
+      <ProofBadges className="proof-badges absolute z-10 hidden lg:flex" />
+
       <p className="calm-note pointer-events-none z-10">
         {paused
           ? "STILL VIEW · NO FLASHES · LIVE DATA"

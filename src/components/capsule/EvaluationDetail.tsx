@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { VORTEX_THRESHOLD, flareClass, utcDate, utcStamp, utcTime, type Evaluation } from "@/lib/capsule/feed";
 import { BASE_V2_REGISTRY, NEAR_REGISTRY, type Seal } from "@/lib/capsule/seal";
 
+import { MoralBreakdown } from "./MoralOverlay";
 import { VerdictBadge } from "./verdict";
 
 function Meter({ label, value, mark, tone }: { label: string; value: number | null; mark?: number; tone: string }) {
@@ -102,6 +103,8 @@ export function EvaluationDetail({ evaluation: e, seal, onClose, onReplay }: Pro
               <Fact label="NEAR" value={NEAR_REGISTRY} />
             </dl>
           </div>
+
+          <MoralBreakdown moral={e.moral} simulated={e.simulated} />
 
           <div className="flex justify-end">
             <Button onClick={() => onReplay(e)}>

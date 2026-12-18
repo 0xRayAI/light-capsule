@@ -6,6 +6,9 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 
+import { LINKS } from "@/lib/capsule/links";
+
+import { ProofBadges } from "./ProofBadges";
 import { VerdictBadge } from "./verdict";
 
 function Swatch({ className, children }: { className: string; children: React.ReactNode }) {
@@ -76,8 +79,9 @@ export function AboutSheet({
               spinning funnels—no decorative pinwheels. There are two kinds of burst: every
               evaluation erupts in its verdict colour, largest for a proof, with a labelled marker;
               a vortex (alignment 0.75 or more) flies out as a spinning funnel labelled ✦ vortex
-              with its score and verdict. Passed vortexes stay bright blue; vortexes that need revision are muted lavender; rejected vortexes are
-              dim with red edges. Nothing flashes across the whole screen.
+              with its score and verdict. Passed vortexes stay bright blue; vortexes that need
+              revision are muted lavender; rejected vortexes are dim with red edges. Nothing flashes
+              across the whole screen.
             </p>
             <ul className="mt-3 space-y-2">
               <li className="flex items-center gap-3">
@@ -114,8 +118,9 @@ export function AboutSheet({
                   Evaluations whose vortex alignment score is 0.75 or higher, on a scale from 0 to
                   1. A vortex is separate from the verdict: a rejected proposal can still be a
                   vortex, and a proof may not be one. Each flies out of the Sun as a spinning funnel
-                  labelled ✦ vortex with its score and verdict. Passed funnels are bright blue; funnels that need
-                  revision are muted lavender; rejected funnels are dim and red-edged.
+                  labelled ✦ vortex with its score and verdict. Passed funnels are bright blue;
+                  funnels that need revision are muted lavender; rejected funnels are dim and
+                  red-edged.
                 </dd>
               </div>
               <div>
@@ -152,6 +157,37 @@ export function AboutSheet({
             <p className="mt-3 text-muted-foreground">
               This is not a medical treatment or a guarantee of epilepsy safety. If viewing feels
               uncomfortable, stop using it.
+            </p>
+          </section>
+
+          <section>
+            <h3 className="eyebrow mb-3">Trinitarium moral overlay</h3>
+            <p className="text-muted-foreground">
+              Dynamo adds a separate moral layer to each evaluation, computed by the blurrn-mcp
+              engine. It does not change the 7D resonance verdict. It scores moral alignment, virtue
+              alignment, harm potential, and intent alignment, and lists the virtues and concerns it
+              detected, with a moral-numerological tension such as “Mild”. Open any evaluation to
+              see its full overlay and engine scores.
+            </p>
+            <p className="mt-3 text-muted-foreground">
+              <a
+                className="text-foreground underline underline-offset-4 hover:text-primary"
+                href={LINKS.moralOverlay}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Codex v5.2 — Trinitarium Moral Overlay
+              </a>
+            </p>
+          </section>
+
+          <section>
+            <h3 className="eyebrow mb-3">Proofs and links</h3>
+            <ProofBadges />
+            <p className="mt-3 text-muted-foreground">
+              The Dynamo core arithmetic has a Lean 4 checker, and the Riemann limit-frame bridge
+              was checked in Lean 4. The docs describe both. Neither badge is a claim about any one
+              evaluation on this page.
             </p>
           </section>
 
