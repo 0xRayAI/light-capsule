@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { matchesFilter } from "@/components/capsule/EvaluationsPanel";
 import {
   accumulateTotals,
   flareClass,
@@ -57,9 +58,45 @@ describe("proof rule", () => {
 });
 
 describe("vortex rule", () => {
-  it("lights a vortex at alignment 0.75 or more", () => {
-    expect(normalizeEntry(entry({ vortexAlignment: 0.75 })).isVortex).toBe(true);
-    expect(normalizeEntry(entry({ vortexAlignment: 0.7499 })).isVortex).toBe(false);
+  it("counts a vortex only for PASS at alignment 0.75 or more", () => {
+    expect(
+      normalizeEntry(entry({ fullBox7DVerdict: "PASS", vortexAlignment: 0.75 })).isVortex,
+    ).toBe(true);
+    expect(
+      normalizeEntry(entry({ fullBox7DVerdict: "PASS", vortexAlignment: 0.7499 })).isVortex,
+    ).toBe(false);
+    expect(
+      normalizeEntry(entry({ fullBox7DVerdict: "REJECT", vortexAlignment: 0.99 })).isVortex,
+    ).toBe(false);
+    expect(
+      normalizeEntry(entry({ fullBox7DVerdict: "NEEDS_REVISION", vortexAlignment: 0.99 })).isVortex,
+    ).toBe(false);
+  });
+
+  it("does not increment Vortex for a high-alignment REJECT or NEEDS_REVISION", () => {
+    const evals = parseHistory([
+      entry({ fullBox7DVerdict: "PASS", vortexAlignment: 0.75 }, "pass", "2026-12-15T12:03:00.000Z"),
+      entry(
+        { fullBox7DVerdict: "REJECT", vortexAlignment: 0.99 },
+        "reject",
+        "2026-12-15T12:02:00.000Z",
+      ),
+      entry(
+        { fullBox7DVerdict: "NEEDS_REVISION", vortexAlignment: 0.99 },
+        "revise",
+        "2026-12-15T12:01:00.000Z",
+      ),
+    ]);
+    expect(summarize(evals)).toMatchObject({
+      total: 3,
+      pass: 1,
+      revise: 1,
+      reject: 1,
+      vortex: 1,
+    });
+    expect(evals.filter((e) => e.isVortex).map((e) => e.proposal)).toEqual(["pass"]);
+    expect(evals.filter((e) => matchesFilter(e, "vortex")).map((e) => e.proposal)).toEqual(["pass"]);
+    expect(panelReadout(summarize(evals)).chips.vortex).toBe(1);
   });
 });
 
@@ -80,14 +117,14 @@ describe("history", () => {
   it("drops duplicate evaluations and totals the window", () => {
     const evals = parseHistory(history);
     expect(evals).toHaveLength(3);
-    expect(summarize(evals)).toMatchObject({ total: 3, pass: 1, revise: 1, reject: 1, vortex: 2 });
+    expect(summarize(evals)).toMatchObject({ total: 3, pass: 1, revise: 1, reject: 1, vortex: 1 });
   });
 
   it("tallies a replay from the oldest evaluation and never past the window", () => {
     const evals = parseHistory(history);
-    expect(replayProgress(evals, 1)).toMatchObject({ total: 1, pass: 0, revise: 1, vortex: 1 });
-    expect(replayProgress(evals, 2)).toMatchObject({ total: 2, pass: 0, reject: 1, vortex: 1 });
-    expect(replayProgress(evals, 99)).toMatchObject({ total: 3, pass: 1, vortex: 2 });
+    expect(replayProgress(evals, 1)).toMatchObject({ total: 1, pass: 0, revise: 1, vortex: 0 });
+    expect(replayProgress(evals, 2)).toMatchObject({ total: 2, pass: 0, reject: 1, vortex: 0 });
+    expect(replayProgress(evals, 99)).toMatchObject({ total: 3, pass: 1, vortex: 1 });
   });
 
   it("reports each evaluation as new only once", () => {
@@ -552,10 +589,14 @@ describe("rapid live polls", () => {
   });
 
   it("updates a capped 100-row window once the new row plays, and does not rewind", () => {
-    const history = historyOf(100);
+    const history = historyOf(100).map((evaluation, index, rows) =>
+      index === rows.length - 1 ? row(1, "PASS", 0.9) : evaluation,
+    );
     const full = summarize(history);
     expect(full.total).toBe(100);
     const oldest = history[history.length - 1]!;
+    expect(oldest.isProof).toBe(true);
+    expect(oldest.isVortex).toBe(true);
     const live = row(101, oldest.isProof ? "REJECT" : "PASS", oldest.isVortex ? 0.2 : 0.95);
     expect(live.isProof).not.toBe(oldest.isProof);
     expect(live.isVortex).not.toBe(oldest.isVortex);

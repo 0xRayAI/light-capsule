@@ -115,12 +115,13 @@ export function AboutSheet({
               <div>
                 <dt className="font-medium text-vortex">Vortexes</dt>
                 <dd>
-                  Evaluations whose vortex alignment score is 0.75 or higher, on a scale from 0 to
-                  1. A vortex is separate from the verdict: a rejected proposal can still be a
-                  vortex, and a proof may not be one. Each flies out of the Sun as a spinning funnel
-                  labelled ✦ vortex with its score and verdict. Passed funnels are bright blue;
-                  funnels that need revision are muted lavender; rejected funnels are dim and
-                  red-edged.
+                  PASS evaluations whose vortex alignment score is 0.75 or higher, on a scale from 0
+                  to 1. REJECT and NEEDS_REVISION rows do not add to this count, even when alignment
+                  is high. Signed witness rows are not vortexes. A proof may still miss the
+                  alignment threshold. High-alignment evaluations still fly out of the Sun as a
+                  spinning funnel labelled ✦ vortex with their score and verdict. Passed funnels are
+                  bright blue; funnels that need revision are muted lavender; rejected funnels are
+                  dim and red-edged.
                 </dd>
               </div>
               <div>

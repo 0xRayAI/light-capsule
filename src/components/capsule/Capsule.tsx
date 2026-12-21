@@ -91,7 +91,7 @@ function simulate(n: number): Evaluation {
     verdict,
     isProof: verdict === "PASS",
     vortexAlignment: va,
-    isVortex: va >= VORTEX_THRESHOLD,
+    isVortex: verdict === "PASS" && va >= VORTEX_THRESHOLD,
     confidence: 0.5 + Math.random() * 0.45,
     composite: 0.4 + Math.random() * 0.5,
     resonance: 0.4 + Math.random() * 0.5,
