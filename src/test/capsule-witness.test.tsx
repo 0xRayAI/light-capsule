@@ -281,10 +281,24 @@ describe("witness fetch", () => {
     ];
     for (const responder of cases) {
       vi.stubGlobal("fetch", vi.fn(responder));
-      await expect(fetchWitnessHistory(new AbortController().signal)).resolves.toEqual([]);
+      await expect(fetchWitnessHistory(new AbortController().signal)).resolves.toEqual({
+        rows: [],
+        ok: false,
+      });
     }
     expect(error).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("marks a real HTTP 200 as ok, including an empty list", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ entries: [] })),
+    );
+    await expect(fetchWitnessHistory(new AbortController().signal)).resolves.toEqual({
+      rows: [],
+      ok: true,
+    });
   });
 
   it("parses a live payload and rethrows only when this query is aborted", async () => {
@@ -292,8 +306,9 @@ describe("witness fetch", () => {
       "fetch",
       vi.fn(async () => Response.json({ history: [receipt] })),
     );
-    const rows = await fetchWitnessHistory(new AbortController().signal);
-    expect(rows.map((row) => row.key)).toEqual(["witness:alpha"]);
+    const result = await fetchWitnessHistory(new AbortController().signal);
+    expect(result.ok).toBe(true);
+    expect(result.rows.map((row) => row.key)).toEqual(["witness:alpha"]);
     expect(fetch).toHaveBeenCalledWith(
       DYNAMO_WITNESS_HISTORY_URL,
       expect.objectContaining({ cache: "no-store" }),

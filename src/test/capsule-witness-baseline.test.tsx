@@ -15,7 +15,8 @@ vi.mock("@/lib/capsule/engine", () => ({
   },
 }));
 
-type Phase = "hold" | "base" | "plus" | "historical" | "fresh" | "missing";
+type Phase =
+  "hold" | "base" | "plus" | "historical" | "fresh" | "later" | "missing" | "down" | "empty";
 
 let historyGate = gate();
 let witnessGate = gate();
@@ -90,8 +91,13 @@ describe("first witness payload is a baseline", () => {
         if (witnessPhase === "hold") return witnessGate.promise;
         if (witnessPhase === "missing")
           return Promise.resolve(new Response("missing", { status: 404 }));
+        if (witnessPhase === "down") return Promise.resolve(new Response("down", { status: 503 }));
+        if (witnessPhase === "empty") return Promise.resolve(Response.json({ entries: [] }));
         if (witnessPhase === "fresh") {
           return Promise.resolve(Response.json({ entries: [oldWitness, newWitness] }));
+        }
+        if (witnessPhase === "later") {
+          return Promise.resolve(Response.json({ entries: [newWitness] }));
         }
         return Promise.resolve(Response.json({ entries: [oldWitness] }));
       }
@@ -184,5 +190,78 @@ describe("first witness payload is a baseline", () => {
 
     expect(statuses().every((line) => line.startsWith("Live capsule"))).toBe(true);
     expect(screen.getAllByText("gov-4").length).toBeGreaterThan(0);
+  });
+
+  it("does not announce historical receipts as live after a transient witness failure recovers", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { client } = mount();
+
+    historyPhase = "base";
+    historyGate.resolve(Response.json(baseHistory));
+    await flush(20);
+
+    witnessPhase = "down";
+    witnessGate.resolve(new Response("down", { status: 503 }));
+    await flush(500);
+
+    expect(statuses().some((line) => line.startsWith("Live capsule"))).toBe(false);
+    expect(screen.queryByText("historical quiet window")).not.toBeInTheDocument();
+    expect(error).not.toHaveBeenCalled();
+
+    historyPhase = "plus";
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["capsule", "dynamo-history"] });
+    });
+    await flush(200);
+
+    expect(statuses().every((line) => line.startsWith("Live capsule"))).toBe(true);
+    expect(screen.getAllByText("gov-4").length).toBeGreaterThan(0);
+
+    witnessPhase = "historical";
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["capsule", "witness-history"] });
+    });
+    await flush(500);
+
+    expect(screen.getAllByText("historical quiet window").length).toBeGreaterThan(0);
+    expect(statuses().some((line) => line.includes("Witness"))).toBe(false);
+
+    witnessPhase = "fresh";
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["capsule", "witness-history"] });
+    });
+    await flush(200);
+
+    expect(statuses().every((line) => line.startsWith("Live capsule"))).toBe(true);
+    expect(statuses().every((line) => line.includes("Witness ACTIVE · signed"))).toBe(true);
+    expect(screen.getAllByText("fresh active window").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/new since you arrived/).length).toBeGreaterThan(0);
+  });
+
+  it("baselines a real empty HTTP 200 so a later receipt can play live", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { client } = mount();
+
+    historyPhase = "base";
+    historyGate.resolve(Response.json(baseHistory));
+    await flush(20);
+
+    witnessPhase = "empty";
+    witnessGate.resolve(Response.json({ entries: [] }));
+    await flush(500);
+
+    expect(statuses().some((line) => line.startsWith("Live capsule"))).toBe(false);
+    expect(error).not.toHaveBeenCalled();
+
+    witnessPhase = "later";
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["capsule", "witness-history"] });
+    });
+    await flush(200);
+
+    expect(statuses().every((line) => line.startsWith("Live capsule"))).toBe(true);
+    expect(statuses().every((line) => line.includes("Witness ACTIVE · signed"))).toBe(true);
+    expect(screen.getAllByText("fresh active window").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/new since you arrived/).length).toBeGreaterThan(0);
   });
 });

@@ -25,21 +25,32 @@ async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
 }
 
 /**
- * Witness receipts from the same Dynamo origin as `/history`.
- * A 404, a 5xx, a bad body, or a network failure is an empty list. The throw is
- * only an abort of this query, so a missing witness feed cannot fail `/history`.
+ * A witness fetch. `ok` is true only for a real HTTP 200, including an empty
+ * list. A 404, a 5xx, a bad body, or a network failure is `{ rows: [], ok: false }`
+ * so the query still succeeds and `/history` stays independent.
  */
-export async function fetchWitnessHistory(signal: AbortSignal): Promise<Evaluation[]> {
+export interface WitnessHistoryResult {
+  rows: Evaluation[];
+  ok: boolean;
+}
+
+/**
+ * Witness receipts from the same Dynamo origin as `/history`.
+ * Errors stay silent and do not throw, except an abort of this query, so a
+ * missing witness feed cannot fail `/history`. Callers must not treat `ok: false`
+ * as a settled empty feed.
+ */
+export async function fetchWitnessHistory(signal: AbortSignal): Promise<WitnessHistoryResult> {
   try {
     const res = await fetch(DYNAMO_WITNESS_HISTORY_URL, {
       cache: "no-store",
       signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
     });
-    if (!res.ok) return [];
-    return parseWitnessHistory(await res.json());
+    if (!res.ok) return { rows: [], ok: false };
+    return { rows: parseWitnessHistory(await res.json()), ok: true };
   } catch (error) {
     if (signal.aborted) throw error;
-    return [];
+    return { rows: [], ok: false };
   }
 }
 

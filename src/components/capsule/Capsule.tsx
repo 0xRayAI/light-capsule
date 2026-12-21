@@ -62,6 +62,8 @@ interface Active {
   total: number;
 }
 
+const EMPTY_WITNESS_ROWS: Evaluation[] = [];
+
 const DEMO_PROPOSALS = [
   "Hold the flare window open",
   "Raise the quorum for treasury moves",
@@ -135,7 +137,7 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const seen = useRef(new Set<string>());
   /** First settled `/history` is the governance baseline, not a live arrival. */
   const historyBaselined = useRef(false);
-  /** First settled `/witness_history`, including an empty fallback, is not live. */
+  /** First real HTTP 200 from `/witness_history`, including an empty list, is not live. */
   const witnessBaselined = useRef(false);
   const liveQueue = useRef<Evaluation[]>([]);
   const holdLive = useRef(false);
@@ -148,24 +150,27 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   const historyUpdatedAt = history.dataUpdatedAt;
   const witnessUpdatedAt = witnesses.dataUpdatedAt;
 
+  const witnessRows = witnesses.data?.rows ?? EMPTY_WITNESS_ROWS;
+  const witnessOk = witnesses.data?.ok === true;
   const evaluations = useMemo(
-    () => (demo ? demoEvals : mergeFeeds(history.data ?? [], witnesses.data ?? [])),
-    [demo, demoEvals, history.data, witnesses.data],
+    () => (demo ? demoEvals : mergeFeeds(history.data ?? [], witnessRows)),
+    [demo, demoEvals, history.data, witnessRows],
   );
   const replayRun = useMemo(() => replaySinceLast(evaluations), [evaluations]);
   const replayReady = replayRun.length > 0;
   // Seed each feed's first settled payload before totals or `takeNew` read `seen`.
   // Otherwise `/history` resolving first makes a later first `/witness_history`
   // look like new live bursts, and the reverse would do the same to governance.
-  // `isFetched` covers a 404 or other graceful empty fallback, which must settle.
+  // A 404, 5xx, or network fallback is not a witness baseline: only a real HTTP
+  // 200 may seed `seen`. The completed fallback still lets governance play live.
   const historySettled = Boolean(history.data) && (history.isFetched || historyUpdatedAt > 0);
-  const witnessSettled = witnesses.isFetched || witnessUpdatedAt > 0;
+  const witnessFetched = witnesses.isFetched || witnessUpdatedAt > 0;
   if (!demo && historySettled && history.data && !historyBaselined.current) {
     for (const row of history.data) seen.current.add(row.key);
     historyBaselined.current = true;
   }
-  if (!demo && witnessSettled && !witnessBaselined.current) {
-    for (const row of witnesses.data ?? []) seen.current.add(row.key);
+  if (!demo && witnessOk && !witnessBaselined.current) {
+    for (const row of witnessRows) seen.current.add(row.key);
     witnessBaselined.current = true;
   }
   const demoSummary = useMemo(() => summarize(demoEvals), [demoEvals]);
@@ -342,7 +347,10 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
   }, []);
 
   useEffect(() => {
-    if (demo || !history.data || !historyBaselined.current || !witnessBaselined.current) return;
+    if (demo || !history.data || !historyBaselined.current || !witnessFetched) return;
+    // A successful witness payload is baselined during render. Until that 200
+    // arrives, historical receipts are absent, so governance rows can still play.
+    if (witnessOk && !witnessBaselined.current) return;
     const fresh = takeNew(evaluations, seen.current);
     if (fresh.length) {
       liveQueue.current = mergeLiveQueue(liveQueue.current, fresh);
@@ -360,6 +368,8 @@ export function Capsule({ demo, filter, onFilter, onExitDemo }: Props) {
     historyUpdatedAt,
     witnesses.data,
     witnesses.isFetched,
+    witnessFetched,
+    witnessOk,
     witnessUpdatedAt,
   ]);
 
