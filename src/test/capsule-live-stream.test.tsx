@@ -7,6 +7,7 @@ import { normalizeEntry, summarize, type Evaluation } from "@/lib/capsule/feed";
 const feeds = vi.hoisted(() => ({
   history: undefined as unknown[] | undefined,
   witnesses: [] as Evaluation[],
+  witnessPayload: { rows: [] as Evaluation[], ok: true },
   dataUpdatedAt: 0,
   witnessUpdatedAt: 0,
 }));
@@ -20,7 +21,7 @@ vi.mock("@/hooks/use-capsule-feeds", () => ({
     isLoading: !feeds.history,
   }),
   useWitnessHistory: () => ({
-    data: feeds.witnesses,
+    data: feeds.witnessPayload,
     dataUpdatedAt: feeds.witnessUpdatedAt,
     // The playback tests model a witness feed that has already settled empty.
     isFetched: true,
@@ -71,6 +72,8 @@ describe("live pulse stream", () => {
 
   beforeEach(() => {
     feeds.history = undefined;
+    feeds.witnesses = [];
+    feeds.witnessPayload = { rows: feeds.witnesses, ok: true };
     feeds.dataUpdatedAt = 0;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
