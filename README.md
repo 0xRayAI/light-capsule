@@ -14,7 +14,7 @@ Both are public, read-only and called directly from the browser.
 ## Rules
 
 - A **proof** is an evaluation whose verdict is PASS.
-- A **vortex** is an evaluation with `vortexAlignment >= 0.75`.
+- A **vortex** is a PASS evaluation with `vortexAlignment >= 0.75`. REJECT and NEEDS_REVISION rows do not count, even when alignment is high. Signed witness rows are not vortexes.
 - A **green ring** means the stored NOAA snapshot hashes to `snapshotHash`. A row with no hash stays a hollow ring. A later NOAA change of that window is a note on the burst.
 - New chain seals are the Base registry `0x1758b2DBf3D050B76FF2B115082bfAdBCA6662d4` and `registry.0xrayai.near`.
 - Totals follow the live stream on every pass. Each pass starts at the history before the current replay and counts up with each tick, then the next pass does it again without going past the loaded evaluations. A new live evaluation raises that total when it plays. A duplicate row or a poll that drops old rows does not inflate it. Desktop stats, the phone dock, the phone sheet, and the filter chips share that total. While a past capsule replays on the Sun, the telemetry numbers, the 3D Sun, and the light-departure clock follow that capsule's own snapshot and emission time; the six-hour GOES chart stays live, with its marker on the capsule's observation. Live and waiting ticks show the Sun now. The stream calls a replayed evaluation "Last capsule" and a fresh arrival "Live capsule". Next to Evaluations, "Last capsule <age> ago" is the time since the newest evaluation; the loaded history span sits under the verdict bar as "<span> window". Still view holds the numbers without the count-up animation. `?demo` bursts are never counted as real.

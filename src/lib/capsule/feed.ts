@@ -6,7 +6,7 @@ export const DYNAMO_WITNESS_HISTORY_URL = `${DYNAMO_ORIGIN}/witness_history`;
 export const NOAA_XRAY_URL = "https://services.swpc.noaa.gov/json/goes/primary/xrays-6-hour.json";
 export const NOAA_KP_URL = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json";
 
-/** A vortex is an evaluation whose vortexAlignment is at or above this. */
+/** Alignment at or above this, together with a PASS verdict, is a vortex. */
 export const VORTEX_THRESHOLD = 0.75;
 /** Seconds sunlight takes to reach Earth (1 AU / c). */
 export const LIGHT_SECONDS = 499;
@@ -51,6 +51,7 @@ export interface Evaluation {
   /** A proof is an evaluation whose verdict is PASS. */
   isProof: boolean;
   vortexAlignment: number;
+  /** A vortex is a PASS evaluation whose vortexAlignment is at or above `VORTEX_THRESHOLD`. */
   isVortex: boolean;
   confidence: number | null;
   composite: number | null;
@@ -139,7 +140,7 @@ export function normalizeEntry(raw: unknown): Evaluation {
     verdict,
     isProof: verdict === "PASS",
     vortexAlignment: va,
-    isVortex: va >= VORTEX_THRESHOLD,
+    isVortex: verdict === "PASS" && va >= VORTEX_THRESHOLD,
     confidence: num(r["confidence"]),
     composite: num(r["fullBox7DComposite"]) ?? num(r["hybrid4DComposite"]),
     resonance: num(r["resonanceScore"]),
